@@ -8,7 +8,7 @@ Last updated 2026-11-29 for Subvelle 1.3.3.
 |---|---|---|
 | Core logic (schedules, month-end clamping, leap years, currency conversion, totals, validation, list filtering and sorting, backup rules) | 20 Swift tests, macOS and Linux | 15 JVM unit tests |
 | Storage and backups (save, edit, archive, delete, reopen from disk, validated atomic import, automatic folder backup with pruning and restore) | 8 tests on the simulator, including restoring a lost database from the safety copy and never writing an empty automatic backup | Covered by unit and UI tests |
-| UI flows (add a subscription, persistence across launches, empty states, safe areas, landscape, large text, light mode, reduced motion, charts) | 7 UI tests on an iOS 26 simulator, including colour themes and the classic tabs layout | 3 UI tests on an Android 14 emulator, including colour themes and the classic tabs layout |
+| UI flows (add a subscription, persistence across launches, empty states, safe areas, landscape, large text, light mode, reduced motion, charts) | 7 UI tests on an iOS 26 simulator, including colour themes and the classic tabs layout | 5 UI tests on an Android 14 emulator, including colour themes and the classic tabs layout |
 | Large data set | — | 2 more emulator tests with 300 subscriptions: every tab renders and scrolls to the end, and frame statistics are recorded during real swipe scrolling |
 | Static analysis | Swift 6 strict concurrency | Android Lint with errors failing the build: no issues |
 | Release package | Unsigned ARM64 IPA: version, ID, platform and architecture verified before publishing | R8-optimized APK (about 1.8 MB) with startup profiles; signature verified with `apksigner` |
