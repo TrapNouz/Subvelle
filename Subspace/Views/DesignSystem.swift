@@ -3,19 +3,66 @@ import UIKit
 import Observation
 import SubspaceCore
 
+/// Colour themes from Settings › Customization. Each has a bright tint for dark mode, a deeper one
+/// for light mode (for contrast on white), a button colour, and a second colour for charts.
+enum AccentTheme: String, CaseIterable, Identifiable, Sendable {
+    case violet, ocean, teal, forest, sunset, rose, ruby, graphite
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .violet: "Violet"; case .ocean: "Ocean"; case .teal: "Teal"; case .forest: "Forest"
+        case .sunset: "Sunset"; case .rose: "Rose"; case .ruby: "Ruby"; case .graphite: "Graphite"
+        }
+    }
+    /// (dark, light, action) as RGB.
+    fileprivate var rgb: (dark: (Double, Double, Double), light: (Double, Double, Double), action: (Double, Double, Double)) {
+        switch self {
+        case .violet: ((0.69, 0.60, 1), (0.36, 0.23, 0.72), (0.42, 0.28, 0.82))
+        case .ocean: ((0.38, 0.68, 1), (0.08, 0.36, 0.78), (0.14, 0.44, 0.90))
+        case .teal: ((0.30, 0.86, 0.80), (0.0, 0.45, 0.45), (0.0, 0.53, 0.53))
+        case .forest: ((0.42, 0.86, 0.52), (0.09, 0.46, 0.20), (0.13, 0.55, 0.28))
+        case .sunset: ((1, 0.66, 0.32), (0.70, 0.32, 0.0), (0.88, 0.44, 0.08))
+        case .rose: ((1, 0.58, 0.78), (0.72, 0.13, 0.43), (0.84, 0.24, 0.54))
+        case .ruby: ((1, 0.48, 0.48), (0.72, 0.11, 0.14), (0.84, 0.19, 0.21))
+        case .graphite: ((0.80, 0.80, 0.85), (0.29, 0.29, 0.33), (0.37, 0.37, 0.42))
+        }
+    }
+    fileprivate static func dynamic(dark: (Double, Double, Double), light: (Double, Double, Double)) -> Color {
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+    var accent: Color { Self.dynamic(dark: rgb.dark, light: rgb.light) }
+    var action: Color { Color(red: rgb.action.0, green: rgb.action.1, blue: rgb.action.2) }
+    var swatch: Color { action }
+    /// The second chart colour (past estimates): blue, or violet when the theme itself is blue.
+    var secondary: Color {
+        self == .ocean ? Self.dynamic(dark: (0.72, 0.62, 1), light: (0.40, 0.26, 0.76))
+                       : Self.dynamic(dark: (0.35, 0.65, 1), light: (0.14, 0.37, 0.70))
+    }
+}
+
+/// Folders on a home screen (the Subvelle design) or the classic tab bar.
+enum AppLayout: String, CaseIterable, Identifiable, Sendable {
+    case folders, tabs
+    var id: String { rawValue }
+    var name: String { self == .folders ? "Folders" : "Tabs" }
+    var symbol: String { self == .folders ? "square.grid.2x2" : "dock.rectangle" }
+}
+
+/// The theme in use. Observable, so every view that reads one of the colours below redraws when
+/// the theme changes in Settings.
+@Observable final class ThemeState: @unchecked Sendable {
+    static let shared = ThemeState()
+    var theme: AccentTheme = .violet
+}
+
 extension Color {
     static let spaceBackground = Color(red: 0.045, green: 0.045, blue: 0.055)
-    static let spaceAction = Color(red: 0.42, green: 0.28, blue: 0.82)
-    static let spaceAccent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.69, green: 0.60, blue: 1, alpha: 1)
-            : UIColor(red: 0.36, green: 0.23, blue: 0.72, alpha: 1)
-    })
-    static let spaceBlue = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.35, green: 0.65, blue: 1, alpha: 1)
-            : UIColor(red: 0.14, green: 0.37, blue: 0.70, alpha: 1)
-    })
+    static var spaceAction: Color { ThemeState.shared.theme.action }
+    static var spaceAccent: Color { ThemeState.shared.theme.accent }
+    static var spaceBlue: Color { ThemeState.shared.theme.secondary }
 }
 struct SpaceBackground: View {
     @Environment(\.colorScheme) private var scheme
@@ -150,6 +197,14 @@ enum AppTab: String, CaseIterable, Identifiable {
     case overview, subscriptions, analytics, settings
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    @MainActor @ViewBuilder var screen: some View {
+        switch self {
+        case .overview: OverviewView()
+        case .subscriptions: SubscriptionsView()
+        case .analytics: AnalyticsView()
+        case .settings: SettingsView()
+        }
+    }
     var symbol: String {
         switch self {
         case .overview: "square.grid.2x2.fill"
@@ -163,11 +218,16 @@ enum AppSheet: String, Identifiable { case add; var id: String { rawValue } }
 @MainActor @Observable final class AppNavigation {
     /// The open folder; nil shows the home screen.
     var openFolder: AppTab?
+    /// The selected tab when Settings › Customization uses classic tabs.
+    var selectedTab: AppTab = .overview
+    var usesTabs = false
     var sheet: AppSheet?
     /// Set by the root view from Reduce Motion: a cross-fade instead of the pop-out spring.
     var reduceMotion = false
     var folderAnimation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.46, dampingFraction: 0.84) }
-    func show(_ tab: AppTab) { withAnimation(folderAnimation) { openFolder = tab } }
+    func show(_ tab: AppTab) {
+        if usesTabs { selectedTab = tab } else { withAnimation(folderAnimation) { openFolder = tab } }
+    }
     func closeFolder() { withAnimation(folderAnimation) { openFolder = nil } }
 }
 private struct SubscriptionToolbar: ViewModifier {
@@ -233,26 +293,16 @@ struct RootView: View {
     var body: some View {
         @Bindable var store = store
         @Bindable var navigation = navigation
-        ZStack {
-            HomeView(tileFrames: $tileFrames)
-                .scaleEffect(navigation.openFolder == nil || reduceMotion ? 1 : 0.94)
-                .allowsHitTesting(navigation.openFolder == nil)
-                .accessibilityHidden(navigation.openFolder != nil)
-            if let tab = navigation.openFolder {
-                // The home screen stays visible behind the open folder, blurred by a system material
-                // (which becomes opaque with Reduce Transparency). Tapping it closes the folder.
-                Rectangle().fill(.ultraThinMaterial)
-                    .overlay(Color.black.opacity(0.12))
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { navigation.closeFolder() }
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                    .zIndex(1)
-                FolderPanel(tab: tab)
-                    .id(tab)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: anchor(for: tab)).combined(with: .opacity))
-                    .zIndex(2)
+        Group {
+            if store.layout == .tabs {
+                TabView(selection: $navigation.selectedTab) {
+                    ForEach(AppTab.allCases) { tab in
+                        Tab(tab.title, systemImage: tab.symbol, value: tab) { tab.screen }
+                    }
+                }
+                .accessibilityIdentifier("classicTabs")
+            } else {
+                folders
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rootFrame = $0 }
@@ -260,7 +310,13 @@ struct RootView: View {
         .sheet(item: $navigation.sheet) { _ in PresetPicker() }
         .environment(navigation)
         .sensoryFeedback(.selection, trigger: navigation.openFolder)
-        .onAppear { navigation.reduceMotion = reduceMotion }
+        .onAppear { navigation.reduceMotion = reduceMotion; navigation.usesTabs = store.layout == .tabs }
+        .onChange(of: store.layout) { _, layout in
+            // Keep the same screen open when switching between folders and tabs.
+            if layout == .tabs { navigation.selectedTab = navigation.openFolder ?? .settings; navigation.openFolder = nil }
+            else { navigation.openFolder = nil }
+            navigation.usesTabs = layout == .tabs
+        }
         .onChange(of: reduceMotion) { _, value in navigation.reduceMotion = value }
         .transaction { if reduceMotion { $0.animation = nil; $0.disablesAnimations = true } }
         .alert("Subvelle", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("OK") { store.error = nil } } message: { Text(store.error ?? "") }
@@ -302,6 +358,31 @@ struct RootView: View {
 }
 
 extension RootView {
+    /// The folder home screen, with the open folder popping out over the blurred home screen.
+    @ViewBuilder fileprivate var folders: some View {
+        ZStack {
+            HomeView(tileFrames: $tileFrames)
+                .scaleEffect(navigation.openFolder == nil || reduceMotion ? 1 : 0.94)
+                .allowsHitTesting(navigation.openFolder == nil)
+                .accessibilityHidden(navigation.openFolder != nil)
+            if let tab = navigation.openFolder {
+                // The home screen stays visible behind the open folder, blurred by a system material
+                // (which becomes opaque with Reduce Transparency). Tapping it closes the folder.
+                Rectangle().fill(.ultraThinMaterial)
+                    .overlay(Color.black.opacity(0.12))
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { navigation.closeFolder() }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                    .zIndex(1)
+                FolderPanel(tab: tab)
+                    .id(tab)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.22, anchor: anchor(for: tab)).combined(with: .opacity))
+                    .zIndex(2)
+            }
+        }
+    }
     /// The open folder grows out of its tile: the scale anchor is the tile's centre on screen.
     fileprivate func anchor(for tab: AppTab) -> UnitPoint {
         guard let tile = tileFrames[tab], rootFrame.width > 0, rootFrame.height > 0 else { return .center }

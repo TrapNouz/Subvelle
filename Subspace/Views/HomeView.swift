@@ -195,12 +195,5 @@ struct FolderPanel: View {
         .accessibilityIdentifier("folderPanel")
         .accessibilityAction(.escape) { navigation.closeFolder() }
     }
-    @ViewBuilder private var content: some View {
-        switch tab {
-        case .overview: OverviewView()
-        case .subscriptions: SubscriptionsView()
-        case .analytics: AnalyticsView()
-        case .settings: SettingsView()
-        }
-    }
+    private var content: some View { tab.screen }
 }

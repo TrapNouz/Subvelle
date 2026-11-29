@@ -17,7 +17,7 @@ import SubspaceCore
         WindowGroup {
             if let store, let container {
                 RootView().environment(store).modelContainer(container)
-                    .preferredColorScheme(store.appearance == "dark" ? .dark : nil)
+                    .preferredColorScheme(store.appearance == "dark" ? .dark : store.appearance == "light" ? .light : nil)
                     .uiTestingOverrides()
             } else {
                 ContentUnavailableView("Storage unavailable", systemImage: "externaldrive.badge.exclamationmark", description: Text("Subvelle could not open its local database. Your data has not been deleted. Restart the app or restore a device backup.\n\n\(launchError ?? "Unknown storage error")"))

@@ -41,6 +41,8 @@ data class UiState(
     val rates: ExchangeRates = ExchangeRates(),
     val currency: String = "CAD",
     val appearance: String = "dark",
+    val theme: String = "violet",
+    val layout: String = "folders",
     val remindersEnabled: Boolean = false,
     val defaultReminder: Int = 3,
     val summary: FinancialSummary = FinancialSummary.of(emptyList(), "CAD", ExchangeRates()),
@@ -87,7 +89,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val records = loaded.getOrElse { emptyList() }
             _state.value = derive(UiState(
                 loaded = true, records = records, rates = settings.rates, currency = settings.currency,
-                appearance = settings.appearance, remindersEnabled = settings.remindersEnabled, defaultReminder = settings.defaultReminder,
+                appearance = settings.appearance, theme = settings.theme, layout = settings.layout, remindersEnabled = settings.remindersEnabled, defaultReminder = settings.defaultReminder,
                 backupFolderName = settings.backupFolder?.let { settings.backupFolderName }, lastBackup = settings.lastBackup,
                 error = loaded.exceptionOrNull()?.let { "Your subscriptions could not be loaded. The stored data has been preserved. ${it.message ?: ""}" },
             ))
@@ -155,6 +157,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun setCurrency(code: String) { settings.currency = code; _state.update { derive(it.copy(currency = code)) } }
     fun setAppearance(value: String) { settings.appearance = value; _state.update { it.copy(appearance = value) } }
+    fun setTheme(value: String) { settings.theme = value; _state.update { it.copy(theme = value) } }
+    fun setLayout(value: String) { settings.layout = value; _state.update { it.copy(layout = value) } }
     fun setDefaultReminder(days: Int) { settings.defaultReminder = days; _state.update { it.copy(defaultReminder = days) } }
     fun setReminders(enabled: Boolean) {
         val allowed = enabled && Reminders.canNotify(context)

@@ -109,6 +109,34 @@ class AppFlowTest {
     }
 
     /** "Open with Subvelle" / "Share → Subvelle": a backup file handed to the app asks, then imports. */
+    @Test fun customizationThemeAndClassicTabs() {
+        launch()
+        openFolder("settings")
+        compose.onNodeWithTag("settingsPage-customization").performClick()
+        compose.onNodeWithTag("theme-ocean").performClick()
+        compose.onNodeWithTag("settingsPage-customization").assertDoesNotExist()
+        compose.waitUntil(5_000) {
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("accentTheme", null) == "ocean"
+        }
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasTestTag("layout-tabs"))
+        compose.onNodeWithTag("layout-tabs").performClick()
+        // The tab bar replaces the folders and Settings stays selected.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("classicTabs").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("folder-overview").assertDoesNotExist()
+        compose.onNodeWithTag("tabTitle").assert(hasText("Settings"))
+        for (tab in listOf("overview", "subscriptions", "analytics", "settings")) {
+            compose.onNodeWithTag("tab-$tab").performClick()
+            compose.onNodeWithTag("tabTitle").assert(hasText(tab.replaceFirstChar { it.uppercase() }))
+        }
+        compose.onNodeWithTag("tabAddSubscription").assertIsDisplayed()
+        // Back to folders from the tab layout.
+        compose.onNodeWithTag("settingsPage-customization").performClick()
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasTestTag("layout-folders"))
+        compose.onNodeWithTag("layout-folders").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("folderPanel").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("closeFolder").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("folder-overview").fetchSemanticsNodes().isNotEmpty() }
+    }
     @Test fun openingBackupFileFromAnotherAppImportsIt() {
         val record = SubscriptionRecord(name = "Shared plan", amount = BigDecimal("4.99"), reminderDays = 3)
         val file = File(context.cacheDir, "Subvelle Backup.json")

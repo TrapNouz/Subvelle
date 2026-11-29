@@ -120,6 +120,42 @@ import SubspaceCore
         app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: panel.midX, dy: panel.minY - 10)).tap()
         XCTAssertTrue(element("folderPanel").waitForNonExistence(timeout: 5), "Tapping outside must dismiss the folder")
     }
+    func testCustomizationThemeAndClassicTabs() throws {
+        try launch(populated: true)
+        open("Settings")
+        let customization = element("customizationSettings")
+        XCTAssertTrue(customization.waitForExistence(timeout: 10)); customization.tap()
+        let ocean = element("theme-ocean")
+        XCTAssertTrue(ocean.waitForExistence(timeout: 10)); ocean.tap()
+        XCTAssertTrue(ocean.isSelected, "The chosen theme must be marked selected")
+        capture("Customization")
+        // Switch to classic tabs: the tab bar replaces the folders and Settings stays open.
+        let tabsOption = app.buttons["Tabs"].firstMatch
+        if !tabsOption.isHittable { swipeUp() }
+        tabsOption.tap()
+        let tabBar = app.tabBars.firstMatch
+        XCTAssertTrue(tabBar.waitForExistence(timeout: 10), "Tabs layout must show a tab bar")
+        XCTAssertFalse(element("folder-overview").exists, "Folders must be gone in the tabs layout")
+        for tab in tabs {
+            tabBar.buttons[tab].tap()
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 10), "Tab must show its screen: \(tab)")
+            XCTAssertTrue(element("addSubscription").isHittable)
+            XCTAssertFalse(element("closeFolder").exists, "No folder close button in the tabs layout")
+            capture("Tabs-\(tab)")
+        }
+        // The choice survives a relaunch, then switching back restores the folders.
+        app.terminate()
+        app.launchEnvironment["SUBSPACE_UI_TEST_RESET"] = "0"
+        app.launch()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 20), "Tabs layout must persist")
+        app.tabBars.firstMatch.buttons["Settings"].tap()
+        element("customizationSettings").tap()
+        let foldersOption = app.buttons["Folders"].firstMatch
+        XCTAssertTrue(foldersOption.waitForExistence(timeout: 10))
+        if !foldersOption.isHittable { swipeUp() }
+        foldersOption.tap()
+        XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 10), "Folders layout must return")
+    }
     private func launch(populated: Bool, largeText: Bool = false, light: Bool = false) throws {
         app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_CA"]

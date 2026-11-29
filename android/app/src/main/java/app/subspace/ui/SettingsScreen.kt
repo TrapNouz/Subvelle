@@ -5,6 +5,36 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.ViewDay
+import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -86,82 +116,122 @@ fun SettingsScreen(state: UiState, model: AppModel) {
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> uri?.let(model::setBackupFolder) }
 
+    // Settings is a list of groups; each opens its own page. Back returns to the list.
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(enabled = page != null) { page = null }
+    val current = page
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("settingsScroll"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        FormSection("General") {
-            SettingRow("Active subscriptions", state.summary.activeCount.toString())
-            SettingRow("About Subvelle") { privacy = true }
-        }
-        FormSection("Currency & exchange rates", "Cached for offline use. Missing currency pairs are excluded from totals and flagged.") {
-            SettingRow("Reporting currency", "${state.currency} · ${Currencies.name(state.currency)}") { currencyPicker = true }
-            SettingRow("Rates updated", if (state.rates.hasRates) Instant.ofEpochMilli(state.rates.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate().format(MediumDate) else "No cached rates yet")
-            if (state.rates.isStale() && state.rates.hasRates) Text("Rates may be out of date", style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { SettingRow("Refresh rates", icon = Icons.Rounded.Refresh, onClick = if (state.refreshingRates) null else ({ model.refreshRates() })) }
-                if (state.refreshingRates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        if (current == null) {
+            FormSection("Summary") {
+                SettingRow("Active subscriptions", state.summary.activeCount.toString())
+                SettingRow("Monthly average", app.subspace.core.Money.format(state.summary.monthly, state.currency))
             }
-        }
-        FormSection("Appearance") {
-            ChoiceRow("Theme", if (state.appearance == "dark") "Dark" else "Follow system", listOf("Dark", "Follow system")) { model.setAppearance(if (it == 0) "dark" else "system") }
-        }
-        FormSection("Notifications", "Checked every day around 9 AM local time. Defaults apply to new plans.") {
-            SwitchRow("Renewal reminders", state.remindersEnabled, Modifier.testTag("renewalReminders")) { enabled ->
-                if (enabled && Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setReminders(enabled)
+            FormSection("Personalize") {
+                PageRow(SettingsPage.CUSTOMIZATION, "${AccentTheme.of(state.theme).label} · ${if (state.layout == "tabs") "Tabs" else "Folders"}") { page = it }
             }
-            ChoiceRow("Default notice", "${state.defaultReminder} days before", listOf(1, 3, 7, 14).map { "$it days before" }) { model.setDefaultReminder(listOf(1, 3, 7, 14)[it]) }
-            state.notificationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            SettingRow("Android notification settings", icon = Icons.Rounded.NotificationsActive) {
-                context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName))
+            FormSection("Money") {
+                PageRow(SettingsPage.CURRENCY, state.currency) { page = it }
+                PageRow(SettingsPage.NOTIFICATIONS, if (state.remindersEnabled) "On" else "Off") { page = it }
             }
-        }
-        FormSection("Backup & restore", "JSON backups include all plans and work with Subvelle on iPhone too. Import replaces matching IDs and keeps other plans. Export a recovery copy first.") {
-            SettingRow("Export backup", icon = Icons.Rounded.Upload) { exporter.launch("Subvelle-${LocalDate.now()}.json") }
-            SettingRow("Import backup", icon = Icons.Rounded.Download) { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
-            result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        FormSection("Automatic backup",
-            "Choose a folder, for example Documents/Subvelle or a folder in a cloud storage app that appears in the picker. After every change, Subvelle saves “${BackupPlan.LATEST_FILE_NAME}” there and keeps ${BackupPlan.SNAPSHOTS_KEPT} daily copies. To restore, use Import backup. Your subscriptions are also included in Android’s own device backup when it is turned on.") {
-            val folder = state.backupFolderName
-            if (folder == null) {
-                SettingRow("Choose backup folder", icon = Icons.Rounded.CreateNewFolder) { folderPicker.launch(null) }
-            } else {
-                SettingRow("Folder", folder)
-                SettingRow("Last backup", state.lastBackup?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it).toString() } ?: "Not yet")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { SettingRow("Back up now", icon = Icons.Rounded.Backup, onClick = if (state.backingUp) null else model::backUpNow) }
-                    if (state.backingUp) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            FormSection("Your data") {
+                PageRow(SettingsPage.BACKUP, if (state.backupFolderName == null) "Manual" else "Automatic") { page = it }
+            }
+            FormSection("About") {
+                PageRow(SettingsPage.ABOUT, BuildConfig.VERSION_NAME) { page = it }
+                PageRow(SettingsPage.PRIVACY, "On this phone") { privacy = true }
+            }
+            Text("Built for a clearer financial orbit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).testTag("settingsBottom"))
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { page = null }, modifier = Modifier.testTag("settingsBack")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Spacer(Modifier.size(6.dp)); Text("Settings")
                 }
-                SettingRow("Change folder", icon = Icons.Rounded.FolderOpen) { folderPicker.launch(null) }
-                SettingRow("Turn off automatic backup", icon = Icons.Outlined.CloudOff) { confirmStop = true }
+                Spacer(Modifier.weight(1f))
+                Text(current.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
             }
-            state.backupProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ChartColors.warning) }
-        }
-        FormSection("About & updates", "Checks GitHub’s public list of releases only when you tap. Nothing about you or your subscriptions is sent.") {
-            SettingRow("Installed version", BuildConfig.VERSION_NAME)
-            SettingRow("Subvelle on GitHub", icon = Icons.Rounded.Code) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, app.subspace.data.UpdateService.REPOSITORY.toUri()))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).testTag("checkForUpdates")) {
-                    SettingRow("Check for updates", icon = Icons.Rounded.Sync, onClick = if (state.checkingUpdate) null else ({ model.checkForUpdates(BuildConfig.VERSION_NAME) }))
-                }
-                if (state.checkingUpdate) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            }
-            when (val update = state.updateResult) {
-                is UpdateResult.UpToDate -> Text("You’re up to date (${update.version})", style = MaterialTheme.typography.bodyMedium, color = androidx.compose.ui.graphics.Color(0xFF34C759))
-                is UpdateResult.Available -> {
-                    Text("Subvelle ${update.version} is available", style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                    SettingRow("Download from GitHub", icon = Icons.Rounded.Download) {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, update.url.toUri()))
+            when (current) {
+                SettingsPage.CUSTOMIZATION -> CustomizationPage(state, model)
+                SettingsPage.CURRENCY -> {
+                FormSection("Currency & exchange rates", "Cached for offline use. Missing currency pairs are excluded from totals and flagged.") {
+                    SettingRow("Reporting currency", "${state.currency} · ${Currencies.name(state.currency)}") { currencyPicker = true }
+                    SettingRow("Rates updated", if (state.rates.hasRates) Instant.ofEpochMilli(state.rates.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate().format(MediumDate) else "No cached rates yet")
+                    if (state.rates.isStale() && state.rates.hasRates) Text("Rates may be out of date", style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { SettingRow("Refresh rates", icon = Icons.Rounded.Refresh, onClick = if (state.refreshingRates) null else ({ model.refreshRates() })) }
+                        if (state.refreshingRates) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 }
-                is UpdateResult.Failed -> Text(update.message, style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
-                null -> Unit
+                }
+                SettingsPage.NOTIFICATIONS -> {
+                FormSection("Notifications", "Checked every day around 9 AM local time. Defaults apply to new plans.") {
+                    SwitchRow("Renewal reminders", state.remindersEnabled, Modifier.testTag("renewalReminders")) { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setReminders(enabled)
+                    }
+                    ChoiceRow("Default notice", "${state.defaultReminder} days before", listOf(1, 3, 7, 14).map { "$it days before" }) { model.setDefaultReminder(listOf(1, 3, 7, 14)[it]) }
+                    state.notificationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    SettingRow("Android notification settings", icon = Icons.Rounded.NotificationsActive) {
+                        context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                }
+                }
+                SettingsPage.BACKUP -> {
+                FormSection("Backup & restore", "JSON backups include all plans and work with Subvelle on iPhone too. Import replaces matching IDs and keeps other plans. Export a recovery copy first.") {
+                    SettingRow("Export backup", icon = Icons.Rounded.Upload) { exporter.launch("Subvelle-${LocalDate.now()}.json") }
+                    SettingRow("Import backup", icon = Icons.Rounded.Download) { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
+                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                FormSection("Automatic backup",
+                    "Choose a folder, for example Documents/Subvelle or a folder in a cloud storage app that appears in the picker. After every change, Subvelle saves “${BackupPlan.LATEST_FILE_NAME}” there and keeps ${BackupPlan.SNAPSHOTS_KEPT} daily copies. To restore, use Import backup. Your subscriptions are also included in Android’s own device backup when it is turned on.") {
+                    val folder = state.backupFolderName
+                    if (folder == null) {
+                        SettingRow("Choose backup folder", icon = Icons.Rounded.CreateNewFolder) { folderPicker.launch(null) }
+                    } else {
+                        SettingRow("Folder", folder)
+                        SettingRow("Last backup", state.lastBackup?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it).toString() } ?: "Not yet")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { SettingRow("Back up now", icon = Icons.Rounded.Backup, onClick = if (state.backingUp) null else model::backUpNow) }
+                            if (state.backingUp) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                        SettingRow("Change folder", icon = Icons.Rounded.FolderOpen) { folderPicker.launch(null) }
+                        SettingRow("Turn off automatic backup", icon = Icons.Outlined.CloudOff) { confirmStop = true }
+                    }
+                    state.backupProblem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ChartColors.warning) }
+                }
+                    FormSection("Safety copy") {
+                        Text("Your subscriptions are also kept in the app's own storage, included in Android's device backup when it is turned on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                SettingsPage.ABOUT -> {
+                FormSection("About & updates", "Checks GitHub’s public list of releases only when you tap. Nothing about you or your subscriptions is sent.") {
+                    SettingRow("Installed version", BuildConfig.VERSION_NAME)
+                    SettingRow("Subvelle on GitHub", icon = Icons.Rounded.Code) {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, app.subspace.data.UpdateService.REPOSITORY.toUri()))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).testTag("checkForUpdates")) {
+                            SettingRow("Check for updates", icon = Icons.Rounded.Sync, onClick = if (state.checkingUpdate) null else ({ model.checkForUpdates(BuildConfig.VERSION_NAME) }))
+                        }
+                        if (state.checkingUpdate) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    when (val update = state.updateResult) {
+                        is UpdateResult.UpToDate -> Text("You’re up to date (${update.version})", style = MaterialTheme.typography.bodyMedium, color = androidx.compose.ui.graphics.Color(0xFF34C759))
+                        is UpdateResult.Available -> {
+                            Text("Subvelle ${update.version} is available", style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            SettingRow("Download from GitHub", icon = Icons.Rounded.Download) {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, update.url.toUri()))
+                            }
+                        }
+                        is UpdateResult.Failed -> Text(update.message, style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
+                        null -> Unit
+                    }
+                }
+                    FormSection("About Subvelle") {
+                        SettingRow("On-device storage · No accounts, ads, or tracking")
+                        SettingRow("Data & privacy details") { privacy = true }
+                    }
+                }
+                SettingsPage.PRIVACY -> Unit
             }
-        }
-        FormSection("Privacy & information") {
-            SettingRow("On-device storage · No accounts, ads, or tracking")
-            SettingRow("Data & privacy details") { privacy = true }
-            Text("Built for a clearer financial orbit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("settingsBottom"))
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -194,4 +264,74 @@ fun SettingsScreen(state: UiState, model: AppModel) {
         },
         confirmButton = { TextButton(onClick = { privacy = false }) { Text("Done") } },
     )
+}
+
+enum class SettingsPage(val title: String, val icon: ImageVector, val tint: Color) {
+    CUSTOMIZATION("Customization", Icons.Rounded.Palette, Color(0xFFE0457B)),
+    CURRENCY("Currency & exchange rates", Icons.Rounded.CurrencyExchange, Color(0xFF2E9E57)),
+    NOTIFICATIONS("Notifications", Icons.Rounded.NotificationsActive, Color(0xFFE0453A)),
+    BACKUP("Backup & restore", Icons.Rounded.Backup, Color(0xFF2F7CE0)),
+    ABOUT("About & updates", Icons.Rounded.Info, Color(0xFF7A7A85)),
+    PRIVACY("Privacy", Icons.Rounded.Shield, Color(0xFF5856D6)),
+}
+
+/** A row that opens a Settings page: coloured icon, title, current value and a chevron. */
+@Composable
+private fun PageRow(page: SettingsPage, value: String, onOpen: (SettingsPage) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpen(page) }.padding(vertical = 8.dp).testTag("settingsPage-" + page.name.lowercase()),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(page.tint), contentAlignment = Alignment.Center) {
+            Icon(page.icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Text(page.title, modifier = Modifier.weight(1f))
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Settings › Customization: dark or light, the colour theme, and folders or classic tabs. */
+@Composable
+private fun CustomizationPage(state: UiState, model: AppModel) {
+    FormSection("Appearance", "System follows your phone's light and dark setting.") {
+        val modes = listOf("dark" to "Dark", "light" to "Light", "system" to "System")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().testTag("appearanceMode")) {
+            modes.forEachIndexed { index, (key, label) ->
+                SegmentedButton(selected = state.appearance == key, onClick = { model.setAppearance(key) },
+                    shape = SegmentedButtonDefaults.itemShape(index, modes.size)) { Text(label) }
+            }
+        }
+    }
+    FormSection("Color theme") {
+        AccentTheme.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { theme ->
+                    val selected = AccentTheme.of(state.theme) == theme
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .selectable(selected = selected, role = Role.RadioButton) { model.setTheme(theme.key) }
+                        .padding(vertical = 8.dp).testTag("theme-" + theme.key),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(44.dp).then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(4.dp) else Modifier)
+                            .clip(CircleShape).background(theme.swatch), contentAlignment = Alignment.Center) {
+                            if (selected) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Text(theme.label, style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    FormSection("Navigation", "Folders: the home screen with four folders that pop out. Tabs: the classic navigation bar at the bottom of the screen.") {
+        listOf("folders" to "Folders", "tabs" to "Tabs").forEach { (key, label) ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .selectable(selected = state.layout == key, role = Role.RadioButton) { model.setLayout(key) }
+                .padding(vertical = 6.dp).testTag("layout-$key"), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = state.layout == key, onClick = null)
+                Spacer(Modifier.size(10.dp))
+                Icon(if (key == "folders") Icons.Rounded.GridView else Icons.Rounded.ViewDay, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.size(10.dp))
+                Text(label)
+            }
+        }
+    }
 }

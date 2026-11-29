@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
             val state by model.state.collectAsStateWithLifecycle()
-            SubspaceTheme(state.appearance) { AppRoot(state, model) }
+            SubspaceTheme(state.appearance, state.theme) { AppRoot(state, model) }
         }
     }
 }
@@ -111,7 +111,8 @@ fun AppRoot(state: UiState, model: AppModel) {
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshDay(); model.backUpIfDue() }
 
-    if (state.loaded) FolderHome(state, model, actions, openFolder, onOpen = { openFolder = it }, onClose = { openFolder = null })
+    if (state.loaded && state.layout == "tabs") ClassicTabs(state, model, actions, openFolder ?: Tab.OVERVIEW, onSelect = { openFolder = it })
+    else if (state.loaded) FolderHome(state, model, actions, openFolder, onOpen = { openFolder = it }, onClose = { openFolder = null })
     else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
 
     when (val current = modal) {

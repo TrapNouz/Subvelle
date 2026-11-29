@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +52,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -286,13 +290,43 @@ private fun FolderPanel(tab: Tab, state: UiState, model: AppModel, actions: Acti
             IconButton(onClick = actions::add, modifier = Modifier.testTag("folderAddSubscription")) { Icon(Icons.Rounded.Add, "Add subscription") }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                Tab.OVERVIEW -> OverviewScreen(state, actions)
-                Tab.SUBSCRIPTIONS -> SubscriptionsScreen(state, model, actions)
-                Tab.ANALYTICS -> AnalyticsScreen(state, actions)
-                Tab.SETTINGS -> SettingsScreen(state, model)
-            }
+            TabContent(tab, state, model, actions)
         }
     }
 }
 
+
+/** The screen behind a folder or a tab. */
+@Composable
+fun TabContent(tab: Tab, state: UiState, model: AppModel, actions: Actions) {
+    when (tab) {
+        Tab.OVERVIEW -> OverviewScreen(state, actions)
+        Tab.SUBSCRIPTIONS -> SubscriptionsScreen(state, model, actions)
+        Tab.ANALYTICS -> AnalyticsScreen(state, actions)
+        Tab.SETTINGS -> SettingsScreen(state, model)
+    }
+}
+
+/** Settings › Customization › Tabs: the classic layout with a navigation bar instead of folders. */
+@Composable
+fun ClassicTabs(state: UiState, model: AppModel, actions: Actions, selected: Tab, onSelect: (Tab) -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("classicTabs")) {
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(start = 20.dp, end = 6.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(selected.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() }.testTag("tabTitle"))
+            IconButton(onClick = actions::add, modifier = Modifier.testTag("tabAddSubscription")) { Icon(Icons.Rounded.Add, "Add subscription") }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            TabContent(selected, state, model, actions)
+        }
+        NavigationBar {
+            Tab.entries.forEach { tab ->
+                NavigationBarItem(
+                    selected = tab == selected, onClick = { onSelect(tab) },
+                    icon = { Icon(tab.icon, null) }, label = { Text(tab.title) },
+                    modifier = Modifier.testTag("tab-" + tab.name.lowercase()),
+                )
+            }
+        }
+    }
+}

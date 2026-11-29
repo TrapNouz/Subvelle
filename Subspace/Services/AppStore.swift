@@ -30,6 +30,8 @@ import SubspaceCore
     var appearance: String { didSet { defaults.set(appearance, forKey: "appearance") } }
     var remindersEnabled: Bool { didSet { defaults.set(remindersEnabled, forKey: "remindersEnabled") } }
     var defaultReminder: Int { didSet { defaults.set(defaultReminder, forKey: "defaultReminder") } }
+    var theme: AccentTheme { didSet { defaults.set(theme.rawValue, forKey: "accentTheme"); ThemeState.shared.theme = theme } }
+    var layout: AppLayout { didSet { defaults.set(layout.rawValue, forKey: "layout") } }
     init(container: ModelContainer, defaults: UserDefaults = .standard, safetyCopyURL: URL? = nil, keychainKey: String? = nil) {
         self.defaults = defaults
         self.safetyCopyURL = safetyCopyURL
@@ -40,6 +42,9 @@ import SubspaceCore
         appearance = defaults.string(forKey: "appearance") ?? "dark"
         remindersEnabled = defaults.bool(forKey: "remindersEnabled")
         defaultReminder = defaults.object(forKey: "defaultReminder") as? Int ?? 3
+        theme = AccentTheme(rawValue: defaults.string(forKey: "accentTheme") ?? "") ?? .violet
+        layout = AppLayout(rawValue: defaults.string(forKey: "layout") ?? "") ?? .folders
+        ThemeState.shared.theme = theme
         backupFolderName = defaults.data(forKey: "backupBookmark") == nil ? nil : defaults.string(forKey: "backupFolderName")
         lastBackup = defaults.object(forKey: "lastBackup") as? Date
         if let cache = defaults.data(forKey: "exchangeRates") {

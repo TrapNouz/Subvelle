@@ -13,7 +13,6 @@ struct BackupExport: Transferable, Sendable {
 }
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.openURL) private var openURL
     /// One file picker for the whole screen: SwiftUI mishandles several `fileImporter`s in one
     /// hierarchy (the inner one took over, so Import showed a folders-only picker).
     @State private var picking = false
@@ -25,55 +24,49 @@ struct SettingsView: View {
     @State private var confirmation = false
     @State private var result: String?
     var body: some View {
-        @Bindable var store = store
         NavigationStack {
             Form {
-                Section("General") {
+                Section {
                     LabeledContent("Active subscriptions", value: String(store.summary.activeCount))
-                    NavigationLink("About Subvelle") { AboutSubspaceView() }
+                    LabeledContent("Monthly average", value: store.money(store.summary.monthly))
+                }
+                Section("Personalize") {
+                    NavigationLink { CustomizationSettings() } label: {
+                        SettingsRow(title: "Customization", detail: "\(store.theme.name) · \(store.layout.name)", symbol: "paintpalette.fill", color: .pink)
+                    }.accessibilityIdentifier("customizationSettings")
+                }
+                Section("Money") {
+                    NavigationLink { CurrencySettings() } label: {
+                        SettingsRow(title: "Currency & exchange rates", detail: store.currency, symbol: "dollarsign.arrow.circlepath", color: .green)
+                    }
+                    NavigationLink { NotificationSettings() } label: {
+                        SettingsRow(title: "Notifications", detail: store.remindersEnabled ? "On" : "Off", symbol: "bell.badge.fill", color: .red)
+                    }
+                }
+                Section("Your data") {
+                    NavigationLink {
+                        BackupSettings(result: result,
+                                       export: {
+                                           do { document = BackupExport(data: try store.backupData()); exporting = true }
+                                           catch { store.error = error.localizedDescription }
+                                       },
+                                       importFile: { pickMode = .backupFile; picking = true },
+                                       chooseFolder: { pickMode = .folder; picking = true })
+                    } label: {
+                        SettingsRow(title: "Backup & restore", detail: store.backupFolderName == nil ? "Manual" : "Automatic", symbol: "externaldrive.fill.badge.icloud", color: .blue)
+                    }.accessibilityIdentifier("backupSettings")
+                }
+                Section("About") {
+                    NavigationLink { AboutSettings() } label: {
+                        SettingsRow(title: "About & updates", detail: UpdateService.installedVersion, symbol: "info.circle.fill", color: .gray)
+                    }.accessibilityIdentifier("aboutSettings")
+                    NavigationLink { PrivacyDetailsView() } label: {
+                        SettingsRow(title: "Privacy", detail: "On this phone", symbol: "hand.raised.fill", color: .indigo)
+                    }
                 }
                 Section {
-                    CurrencyPicker(selection: $store.currency, title: "Reporting currency")
-                    if store.rates.updatedAt == .distantPast { Text("No cached rates yet").foregroundStyle(.secondary) }
-                    else { LabeledContent("Rates updated", value: store.rates.updatedAt.formatted(date: .abbreviated, time: .omitted)) }
-                    if store.rates.isStale { Label("Rates may be out of date", systemImage: "clock.badge.exclamationmark").font(.caption).foregroundStyle(.orange) }
-                    Button { Task { await store.refreshRates() } } label: {
-                        HStack { Text("Refresh rates"); Spacer(); if store.refreshingRates { ProgressView() } else { Image(systemName: "arrow.clockwise") } }
-                    }.disabled(store.refreshingRates)
-                } header: { Text("Currency & exchange rates") } footer: { Text("Cached for offline use. Missing currency pairs are excluded from totals and flagged.") }
-                Section("Appearance") {
-                    Picker("Theme", selection: $store.appearance) { Text("Dark").tag("dark"); Text("Follow system").tag("system") }
-                    Text("Glass appearance follows your iPhone’s accessibility and appearance settings.").font(.caption).foregroundStyle(.secondary)
-                }
-                Section {
-                    Toggle("Renewal reminders", isOn: Binding(get: { store.remindersEnabled }, set: { enabled in
-                        if enabled { Task { await store.enableReminders() } }
-                        else { store.remindersEnabled = false; store.scheduleNotifications() }
-                    })).accessibilityIdentifier("renewalReminders")
-                    Picker("Default notice", selection: $store.defaultReminder) { ForEach([1,3,7,14], id: \.self) { Text("\($0) days before").tag($0) } }
-                    if let message = store.notificationMessage {
-                        DisclosureGroup("Reminder status") { Text(message).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Button("iOS notification settings", systemImage: "arrow.up.forward.app") {
-                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                    }
-                } header: { Text("Notifications") } footer: { Text("Delivered at 9 AM local time. Open Subvelle periodically to refresh the queue. Defaults apply to new plans.") }
-                Section {
-                    Button("Export backup", systemImage: "square.and.arrow.up") {
-                        do { document = BackupExport(data: try store.backupData()); exporting = true }
-                        catch { store.error = error.localizedDescription }
-                    }.accessibilityIdentifier("exportBackup")
-                    Button("Import backup", systemImage: "square.and.arrow.down") { pickMode = .backupFile; picking = true }.accessibilityIdentifier("importBackup")
-                    if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
-                } header: { Text("Backup & restore") } footer: { Text("JSON backups include all plans. Import replaces matching IDs and preserves other plans. Export a recovery copy first.") }
-                AutoBackupSection(chooseFolder: { pickMode = .folder; picking = true })
-                UpdatesSection()
-                Section("Privacy & information") {
-                    Label("On-device storage", systemImage: "internaldrive")
-                    Label("No accounts, ads, or tracking", systemImage: "hand.raised")
-                    NavigationLink("Data & privacy details") { PrivacyDetailsView() }
                     Text("Built for a clearer financial orbit.").font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("settingsBottom")
-                }
+                }.listRowBackground(Color.clear)
             }.navigationTitle("Settings")
                 .accessibilityIdentifier("settingsScroll")
                 .scrollEdgeEffectStyle(.hard, for: .bottom)
@@ -100,6 +93,158 @@ struct SettingsView: View {
                     Button("Cancel", role: .cancel) { pendingImport = nil }
                 } message: { Text("Matching subscriptions will be replaced and others kept. Export a backup first if needed.") }
         }
+    }
+}
+
+/// A Settings row in the style of the iPhone's Settings app: a coloured icon, a title and a value.
+struct SettingsRow: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let color: Color
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(color.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title)
+            Spacer(minLength: 8)
+            Text(detail).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+/// Settings › Customization: light or dark, the colour theme, and folders or classic tabs.
+struct CustomizationSettings: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section {
+                Picker("Mode", selection: $store.appearance) {
+                    Text("Dark").tag("dark"); Text("Light").tag("light"); Text("System").tag("system")
+                }.pickerStyle(.segmented).accessibilityIdentifier("appearanceMode")
+            } header: { Text("Appearance") } footer: { Text("System follows your iPhone’s light and dark setting.") }
+            Section("Color theme") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 14)], spacing: 16) {
+                    ForEach(AccentTheme.allCases) { theme in
+                        Button { store.theme = theme } label: {
+                            VStack(spacing: 8) {
+                                ZStack {
+                                    Circle().fill(theme.swatch.gradient).frame(width: 44, height: 44)
+                                    if store.theme == theme {
+                                        Image(systemName: "checkmark").font(.headline.weight(.bold)).foregroundStyle(.white)
+                                    }
+                                }
+                                .overlay { Circle().strokeBorder(store.theme == theme ? Color.primary : .clear, lineWidth: 2).padding(-4) }
+                                Text(theme.name).font(.caption).foregroundStyle(store.theme == theme ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(theme.name)
+                        .accessibilityAddTraits(store.theme == theme ? .isSelected : [])
+                        .accessibilityIdentifier("theme-\(theme.rawValue)")
+                    }
+                }.padding(.vertical, 6)
+            }
+            Section {
+                Picker("Layout", selection: $store.layout) {
+                    ForEach(AppLayout.allCases) { layout in
+                        Label(layout.name, systemImage: layout.symbol).tag(layout)
+                    }
+                }.pickerStyle(.inline).labelsHidden().accessibilityIdentifier("layoutPicker")
+            } header: { Text("Navigation") } footer: {
+                Text("Folders: the home screen with four folders that pop out. Tabs: the classic tab bar at the bottom of the screen.")
+            }
+        }
+        .navigationTitle("Customization")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct CurrencySettings: View {
+    @Environment(AppStore.self) private var store
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section {
+                CurrencyPicker(selection: $store.currency, title: "Reporting currency")
+            } footer: { Text("Totals and charts are shown in this currency. Each subscription keeps its own billing currency.") }
+            Section {
+                if store.rates.updatedAt == .distantPast { Text("No cached rates yet").foregroundStyle(.secondary) }
+                else { LabeledContent("Rates updated", value: store.rates.updatedAt.formatted(date: .abbreviated, time: .omitted)) }
+                if store.rates.isStale { Label("Rates may be out of date", systemImage: "clock.badge.exclamationmark").font(.caption).foregroundStyle(.orange) }
+                Button { Task { await store.refreshRates() } } label: {
+                    HStack { Text("Refresh rates"); Spacer(); if store.refreshingRates { ProgressView() } else { Image(systemName: "arrow.clockwise") } }
+                }.disabled(store.refreshingRates)
+            } header: { Text("Exchange rates") } footer: { Text("Cached for offline use. Missing currency pairs are excluded from totals and flagged.") }
+        }
+        .navigationTitle("Currency")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct NotificationSettings: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section {
+                Toggle("Renewal reminders", isOn: Binding(get: { store.remindersEnabled }, set: { enabled in
+                    if enabled { Task { await store.enableReminders() } }
+                    else { store.remindersEnabled = false; store.scheduleNotifications() }
+                })).accessibilityIdentifier("renewalReminders")
+                Picker("Default notice", selection: $store.defaultReminder) { ForEach([1,3,7,14], id: \.self) { Text("\($0) days before").tag($0) } }
+                if let message = store.notificationMessage {
+                    DisclosureGroup("Reminder status") { Text(message).font(.caption).foregroundStyle(.secondary) }
+                }
+            } footer: { Text("Delivered at 9 AM local time. Open Subvelle periodically to refresh the queue. Defaults apply to new plans.") }
+            Section {
+                Button("iOS notification settings", systemImage: "arrow.up.forward.app") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }
+            }
+        }
+        .navigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct BackupSettings: View {
+    let result: String?
+    var export: () -> Void
+    var importFile: () -> Void
+    var chooseFolder: () -> Void
+    var body: some View {
+        Form {
+            Section {
+                Button("Export backup", systemImage: "square.and.arrow.up", action: export).accessibilityIdentifier("exportBackup")
+                Button("Import backup", systemImage: "square.and.arrow.down", action: importFile).accessibilityIdentifier("importBackup")
+                if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
+            } header: { Text("Backup file") } footer: { Text("JSON backups include all plans and open in both the iPhone and Android apps. Import replaces matching IDs and keeps other plans.") }
+            AutoBackupSection(chooseFolder: chooseFolder)
+            Section {
+                Label("Safety copy on this iPhone", systemImage: "lock.shield")
+            } footer: { Text("Subvelle also keeps a copy of your subscriptions in Files › On My iPhone › Subvelle and restores it automatically if its data ever goes missing.") }
+        }
+        .navigationTitle("Backup & restore")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct AboutSettings: View {
+    var body: some View {
+        Form {
+            UpdatesSection()
+            Section {
+                NavigationLink("About Subvelle") { AboutSubspaceView() }
+                Label("On-device storage", systemImage: "internaldrive")
+                Label("No accounts, ads, or tracking", systemImage: "hand.raised")
+            }
+        }
+        .navigationTitle("About & updates")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

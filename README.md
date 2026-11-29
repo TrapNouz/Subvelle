@@ -17,8 +17,10 @@ Subvelle is one app with a native version for each phone platform. Both versions
 - **Currencies**: report in any currency (CAD by default). Exact decimal math, with each amount converted before totals are added. Exchange rates come from Frankfurter's central-bank reference rates and are cached for offline use; missing rates are flagged, never guessed.
 - **Reminders**: local notifications 1, 3, 7 or 14 days before a renewal, around 9 AM local time.
 - **Backups**: export and import JSON, plus automatic backup after every change to a folder you choose, for example a cloud-drive folder. You can also open a backup straight from Files or another app: **Share → Subvelle** on iPhone, **Open with** or **Share → Subvelle** on Android. Backups from either version import into the other.
+- **Customization**: Settings › Customization lets you pick dark, light or system appearance, one of 8 colour themes (Violet, Ocean, Teal, Forest, Sunset, Rose, Ruby, Graphite), and the layout: the folder home screen or classic tabs at the bottom of the screen.
+- **Organized settings**: Settings is grouped into Personalize, Money (currency and notifications), Your data (backup and restore) and About, each opening its own page.
 - **About & updates**: Settings shows the installed version, links to this GitHub project, and has a **Check for updates** button that tells you when a newer release is available, with a link to download it.
-- **Accessible**: dark or system appearance, dynamic text sizes, screen-reader labels, and reduced-motion support (on iPhone, Reduce Motion turns the folder pop-out into a fade).
+- **Accessible**: dark, light or system appearance, dynamic text sizes, screen-reader labels, and reduced-motion support (on iPhone, Reduce Motion turns the folder pop-out into a fade).
 
 ## Download
 
@@ -55,9 +57,9 @@ Backups are readable JSON files containing financial data, so store and share th
 
 ## Moving between phones
 
-1. On the old phone: **Settings → Export backup** (or use the latest automatic backup file, `Subvelle Backup.json`).
+1. On the old phone: **Settings → Backup & restore → Export backup** (or use the latest automatic backup file, `Subvelle Backup.json`).
 2. Copy the file to the new phone, for example through a cloud drive or by email to yourself.
-3. On the new phone: **Settings → Import backup**, or open the file from Files or another app and choose **Subvelle** in the share menu. Subvelle asks before importing: subscriptions with matching IDs are replaced; others are kept.
+3. On the new phone: **Settings → Backup & restore → Import backup**, or open the file from Files or another app and choose **Subvelle** in the share menu. Subvelle asks before importing: subscriptions with matching IDs are replaced; others are kept.
 
 Version 1.1.0 named its automatic backups `Subspace Backup.json`. Newer versions write `Subvelle Backup.json` and leave the older files untouched; both import the same way.
 

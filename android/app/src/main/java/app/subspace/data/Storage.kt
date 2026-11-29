@@ -40,10 +40,18 @@ class Settings(context: Context) {
     var currency: String
         get() = prefs.getString("reportingCurrency", null) ?: "CAD"
         set(value) = prefs.edit { putString("reportingCurrency", value) }
-    /** "dark" (default, like iOS) or "system". */
+    /** "dark" (default, like iOS), "light" or "system". */
     var appearance: String
         get() = prefs.getString("appearance", null) ?: "dark"
         set(value) = prefs.edit { putString("appearance", value) }
+    /** Colour theme from Settings › Customization (same names as on iPhone). */
+    var theme: String
+        get() = prefs.getString("accentTheme", null) ?: "violet"
+        set(value) = prefs.edit { putString("accentTheme", value) }
+    /** "folders" (home screen with folders) or "tabs" (classic navigation bar). */
+    var layout: String
+        get() = prefs.getString("layout", null) ?: "folders"
+        set(value) = prefs.edit { putString("layout", value) }
     var remindersEnabled: Boolean
         get() = prefs.getBoolean("remindersEnabled", false)
         set(value) = prefs.edit { putBoolean("remindersEnabled", value) }
