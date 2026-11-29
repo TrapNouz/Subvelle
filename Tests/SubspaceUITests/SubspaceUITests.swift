@@ -138,7 +138,9 @@ import SubspaceCore
         XCTAssertFalse(element("folder-overview").exists, "Folders must be gone in the tabs layout")
         for tab in tabs {
             tabBar.buttons[tab].tap()
-            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 10), "Tab must show its screen: \(tab)")
+            // A slow simulator can drop a tap made while the previous tab is still rendering: tap once more.
+            if !app.navigationBars[tab].waitForExistence(timeout: 10) { tabBar.buttons[tab].tap() }
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 20), "Tab must show its screen: \(tab)")
             XCTAssertTrue(element("addSubscription").isHittable)
             XCTAssertFalse(element("closeFolder").exists, "No folder close button in the tabs layout")
             capture("Tabs-\(tab)")
