@@ -8,11 +8,13 @@ public struct ReleaseNote: Codable, Sendable, Equatable, Identifiable {
         public var symbol: String
         public var title: String
         public var detail: String
+        public init(symbol: String, title: String, detail: String) { self.symbol = symbol; self.title = title; self.detail = detail }
     }
     public var version: String
     public var date: String
     public var items: [Item]
     public var id: String { version }
+    public init(version: String, date: String, items: [Item]) { self.version = version; self.date = date; self.items = items }
 }
 
 public struct ReleaseNotes: Codable, Sendable, Equatable {
