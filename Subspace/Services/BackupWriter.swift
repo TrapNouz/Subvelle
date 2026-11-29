@@ -8,14 +8,20 @@ import SubspaceCore
 enum BackupWriter {
     /// Stores the latest backup and today's dated copy, prunes old dated copies, and returns a refreshed
     /// bookmark when the stored one was stale.
-    static func write(_ data: Data, bookmark: Data, now: Date = .now) throws -> Data? {
+    /// With `isFile`, the bookmark is a single backup file (chosen with the Save screen) that is
+    /// replaced on each backup; otherwise a folder that also receives dated copies.
+    static func write(_ data: Data, bookmark: Data, isFile: Bool = false, now: Date = .now) throws -> Data? {
         var stale = false
         let folder: URL
         do { folder = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) }
-        catch { throw DataError.invalid("The backup folder can no longer be found. Choose it again in Settings.") }
+        catch { throw DataError.invalid("The backup \(isFile ? "file" : "folder") can no longer be found. Choose it again in Settings.") }
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
         let refreshed = stale ? try bookmarkData(for: folder) : nil
+        if isFile {
+            try coordinatedWrite(data, to: folder)
+            return refreshed
+        }
         try coordinatedWrite(data, to: folder.appendingPathComponent(BackupPlan.latestFileName))
         try coordinatedWrite(data, to: folder.appendingPathComponent(BackupPlan.snapshotName(for: now)))
         // Pruning is best effort: a copy that cannot be removed now is retried after the next change.
@@ -23,7 +29,7 @@ enum BackupWriter {
         for name in BackupPlan.snapshotsToPrune(names) { try? coordinatedDelete(folder.appendingPathComponent(name)) }
         return refreshed
     }
-    /// Bookmark for a URL returned by the folder picker; call while its security scope is open.
+    /// Bookmark for a URL returned by the folder picker or the Save screen; call while its security scope is open.
     static func bookmarkData(for folder: URL) throws -> Data {
         try folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
     }

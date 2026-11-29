@@ -21,6 +21,8 @@ import SubspaceCore
     @ObservationIgnored private var backupTask: Task<Void, Never>?
     /// Display name of the automatic-backup folder; nil when automatic backup is off.
     private(set) var backupFolderName: String?
+    /// True when automatic backup writes one chosen file instead of a folder with dated copies.
+    private(set) var backupIsFile = false
     /// Last completed backup of any kind: automatic, or an exported file.
     private(set) var lastBackup: Date?
     /// Why the most recent automatic backup failed; nil when it succeeded.
@@ -47,6 +49,7 @@ import SubspaceCore
         ThemeState.shared.theme = theme
         backupFolderName = defaults.data(forKey: "backupBookmark") == nil ? nil : defaults.string(forKey: "backupFolderName")
         lastBackup = defaults.object(forKey: "lastBackup") as? Date
+        backupIsFile = defaults.bool(forKey: "backupIsFile")
         if let cache = defaults.data(forKey: "exchangeRates") {
             do { rates = try JSONDecoder().decode(ExchangeRates.self, from: cache) }
             catch { self.error = "The exchange-rate cache could not be read. Refresh rates to restore conversions." }
@@ -202,7 +205,9 @@ import SubspaceCore
         do {
             defaults.set(try BackupWriter.bookmarkData(for: folder), forKey: "backupBookmark")
             defaults.set(folder.lastPathComponent, forKey: "backupFolderName")
+            defaults.set(false, forKey: "backupIsFile")
             backupFolderName = folder.lastPathComponent
+            backupIsFile = false
             backupProblem = nil
         } catch {
             backupProblem = "Subvelle could not keep access to that folder. Choose a folder in iCloud Drive or On My iPhone. \(error.localizedDescription)"
@@ -210,10 +215,30 @@ import SubspaceCore
         }
         await backUpNow()
     }
+    /// Starts automatic backups into one file saved with the Save screen (for example
+    /// iCloud Drive › Subvelle › Subvelle Backup.json). That file is replaced after each change.
+    /// This route avoids the folder picker, whose Open button does not respond on some iPhones.
+    func setBackupFile(_ file: URL) async {
+        let access = file.startAccessingSecurityScopedResource()
+        defer { if access { file.stopAccessingSecurityScopedResource() } }
+        do {
+            defaults.set(try BackupWriter.bookmarkData(for: file), forKey: "backupBookmark")
+            let name = "\(file.deletingLastPathComponent().lastPathComponent) › \(file.lastPathComponent)"
+            defaults.set(name, forKey: "backupFolderName")
+            defaults.set(true, forKey: "backupIsFile")
+            backupFolderName = name
+            backupIsFile = true
+            backupProblem = nil
+        } catch {
+            backupProblem = "Subvelle could not keep access to that file. Try saving it again, in iCloud Drive or On My iPhone. \(error.localizedDescription)"
+            return
+        }
+        recordBackup()
+    }
     func stopAutoBackup() {
         backupTask?.cancel()
-        defaults.removeObject(forKey: "backupBookmark"); defaults.removeObject(forKey: "backupFolderName")
-        backupFolderName = nil; backupProblem = nil
+        defaults.removeObject(forKey: "backupBookmark"); defaults.removeObject(forKey: "backupFolderName"); defaults.removeObject(forKey: "backupIsFile")
+        backupFolderName = nil; backupProblem = nil; backupIsFile = false
     }
     /// Records a manual export, which also counts as a recent backup.
     func markExported() { recordBackup() }
@@ -232,7 +257,8 @@ import SubspaceCore
         defer { backingUp = false }
         do {
             let data = try backupData()
-            let refreshed = try await Task.detached(priority: .utility) { try BackupWriter.write(data, bookmark: bookmark) }.value
+            let isFile = backupIsFile
+            let refreshed = try await Task.detached(priority: .utility) { try BackupWriter.write(data, bookmark: bookmark, isFile: isFile) }.value
             // The folder may have been turned off while the write ran.
             guard defaults.data(forKey: "backupBookmark") != nil else { return }
             if let refreshed { defaults.set(refreshed, forKey: "backupBookmark") }

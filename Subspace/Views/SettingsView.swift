@@ -13,8 +13,6 @@ struct BackupExport: Transferable, Sendable {
 }
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
-    /// One file picker for the whole screen: SwiftUI mishandles several `fileImporter`s in one
-    /// hierarchy (the inner one took over, so Import showed a folders-only picker).
     @State private var exporting = false
     @State private var document = BackupExport()
     @State private var pendingImport: Data?
@@ -49,7 +47,8 @@ struct SettingsView: View {
                                            catch { store.error = error.localizedDescription }
                                        },
                                        importFile: { pick(.backupFile) },
-                                       chooseFolder: { pick(.folder) })
+                                       chooseFolder: { pick(.folder) },
+                                       chooseFile: { chooseBackupFile() })
                     } label: {
                         SettingsRow(title: "Backup & restore", detail: store.backupFolderName == nil ? "Manual" : "Automatic", symbol: "externaldrive.fill.badge.icloud", color: .blue)
                     }.accessibilityIdentifier("backupSettings")
@@ -205,6 +204,7 @@ struct BackupSettings: View {
     var export: () -> Void
     var importFile: () -> Void
     var chooseFolder: () -> Void
+    var chooseFile: () -> Void
     var body: some View {
         Form {
             Section {
@@ -212,7 +212,7 @@ struct BackupSettings: View {
                 Button("Import backup", systemImage: "square.and.arrow.down", action: importFile).accessibilityIdentifier("importBackup")
                 if let result { Text(result).font(.caption).foregroundStyle(.secondary) }
             } header: { Text("Backup file") } footer: { Text("JSON backups include all plans and open in both the iPhone and Android apps. Import replaces matching IDs and keeps other plans.") }
-            AutoBackupSection(chooseFolder: chooseFolder)
+            AutoBackupSection(chooseFolder: chooseFolder, chooseFile: chooseFile)
             Section {
                 Label("Safety copy on this iPhone", systemImage: "lock.shield")
             } footer: { Text("Subvelle also keeps a copy of your subscriptions in Files › On My iPhone › Subvelle and restores it automatically if its data ever goes missing.") }
@@ -238,13 +238,26 @@ struct AboutSettings: View {
 }
 
 extension SettingsView {
-    /// Apple's document picker, presented by UIKit itself. Inside a SwiftUI sheet it lost its
-    /// Open button, so a folder could be browsed but never chosen; SwiftUI's fileImporter on iOS 26
-    /// could also open without accepting the tapped file.
+    /// Apple's document picker, presented by UIKit itself (see `DocumentPickerPresenter`).
     fileprivate func pick(_ mode: FilePickMode) {
-        DocumentPickerPresenter.present(types: mode.contentTypes, copiesFile: mode == .backupFile) { url in
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: mode.contentTypes, asCopy: mode == .backupFile)
+        DocumentPickerPresenter.present(picker, onFailure: { store.error = $0 }) { url in
             handlePicked(url, mode: mode)
         }
+    }
+    /// The Save screen (the same one Export backup uses) for "Subvelle Backup.json". Where it is
+    /// saved becomes the automatic-backup file, kept up to date after every change.
+    fileprivate func chooseBackupFile() {
+        do {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(BackupPlan.latestFileName)
+            try store.backupData().write(to: file, options: .atomic)
+            let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: false)
+            DocumentPickerPresenter.present(picker, onFailure: { store.error = $0 }) { url in
+                Task { await store.setBackupFile(url) }
+            }
+        } catch { store.error = error.localizedDescription }
     }
     fileprivate func handlePicked(_ url: URL, mode: FilePickMode) {
         switch mode {
@@ -256,8 +269,6 @@ extension SettingsView {
                     // Off the main actor; the picker already copied the file into the app.
                     let (data, count) = try await Task.detached(priority: .userInitiated) { try AppStore.readBackupFile(at: url) }.value
                     pendingImport = data; importCount = count
-                    // Ask only after the picker has finished closing.
-                    try? await Task.sleep(for: .milliseconds(600))
                     confirmation = true
                 } catch { store.error = error.localizedDescription }
             }
@@ -265,15 +276,21 @@ extension SettingsView {
     }
 }
 
-/// UIKit's document picker. With `copiesFile`, the chosen file is copied into the app (downloading it
-/// from iCloud first) and the copy's URL is returned; otherwise the original, security-scoped URL.
+/// Presents Apple's document picker from UIKit, not inside a SwiftUI sheet: embedded in a sheet it
+/// lost its Open button, and SwiftUI's fileImporter on iOS 26 could open without accepting the
+/// tapped file. The result is delivered only after the picker has finished closing, so an alert
+/// shown in response is never blocked by the closing picker.
 @MainActor enum DocumentPickerPresenter {
-    /// Kept alive while the picker is on screen (the picker holds its delegate weakly).
+    /// The picker on screen; the picker holds its delegate weakly, so this keeps it alive.
     private static var current: Coordinator?
 
-    static func present(types: [UTType], copiesFile: Bool, onPick: @escaping (URL) -> Void) {
-        guard let presenter = topViewController() else { return }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: copiesFile)
+    static func present(_ picker: UIDocumentPickerViewController, onFailure: @escaping (String) -> Void, onPick: @escaping (URL) -> Void) {
+        // One picker at a time: a second tap while one is opening is ignored.
+        guard current == nil else { return }
+        guard let presenter = topViewController() else {
+            onFailure("Subvelle couldn’t open the file picker. Please try again.")
+            return
+        }
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
         let coordinator = Coordinator { url in
@@ -282,7 +299,24 @@ extension SettingsView {
         }
         current = coordinator
         picker.delegate = coordinator
-        presenter.present(picker, animated: true)
+        picker.presentationController?.delegate = coordinator
+        let show = {
+            presenter.present(picker, animated: true)
+            // If UIKit refused (another presentation was in progress), don't stay "busy" and say so.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                if current === coordinator, picker.presentingViewController == nil {
+                    current = nil
+                    onFailure("Subvelle couldn’t open the file picker. Please try again.")
+                }
+            }
+        }
+        // Wait for an alert or sheet that is still closing.
+        if let transition = presenter.transitionCoordinator {
+            transition.animate(alongsideTransition: nil) { _ in show() }
+        } else {
+            show()
+        }
     }
 
     private static func topViewController() -> UIViewController? {
@@ -293,11 +327,22 @@ extension SettingsView {
         return top
     }
 
-    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let finish: (URL?) -> Void
+    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        private var finish: ((URL?) -> Void)?
         init(finish: @escaping (URL?) -> Void) { self.finish = finish }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(urls.first) }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
+        /// Calls back once, after the picker's closing animation.
+        private func complete(_ url: URL?, _ controller: UIViewController) {
+            guard let finish else { return }
+            self.finish = nil
+            if let transition = controller.transitionCoordinator {
+                transition.animate(alongsideTransition: nil) { _ in finish(url) }
+            } else {
+                Task { @MainActor in finish(url) }
+            }
+        }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { complete(urls.first, controller) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { complete(nil, controller) }
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) { complete(nil, presentationController.presentedViewController) }
     }
 }
 
@@ -357,16 +402,19 @@ enum FilePickMode {
     var contentTypes: [UTType] { self == .folder ? [.folder] : [.json, .plainText, .data] }
 }
 
-/// Automatic backups into a folder the user picks, typically in iCloud Drive. The folder picker is
-/// the Settings screen's single file picker (see `FilePickMode`).
+/// Automatic backups, typically to iCloud Drive: either one file saved with the Save screen
+/// (replaced after each change), or a folder that also keeps daily copies.
 struct AutoBackupSection: View {
     @Environment(AppStore.self) private var store
     var chooseFolder: () -> Void
+    var chooseFile: () -> Void
     @State private var confirmingStop = false
     var body: some View {
         Section {
-            if let folder = store.backupFolderName {
-                LabeledContent("Folder") { Label(folder, systemImage: "folder").labelStyle(.titleAndIcon) }
+            if let target = store.backupFolderName {
+                LabeledContent(store.backupIsFile ? "File" : "Folder") {
+                    Label(target, systemImage: store.backupIsFile ? "doc" : "folder").labelStyle(.titleAndIcon)
+                }.accessibilityIdentifier("backupTarget")
                 LabeledContent("Last backup", value: store.lastBackup.map { $0.formatted(.relative(presentation: .named)) } ?? "Not yet")
                     .accessibilityIdentifier("lastBackup")
                 if let problem = store.backupProblem {
@@ -375,19 +423,21 @@ struct AutoBackupSection: View {
                 Button { Task { await store.backUpNow() } } label: {
                     HStack { Text("Back up now"); Spacer(); if store.backingUp { ProgressView() } else { Image(systemName: "arrow.clockwise.icloud") } }
                 }.disabled(store.backingUp)
-                Button("Change folder", systemImage: "folder.badge.gearshape") { chooseFolder() }
+                Button("Choose another location", systemImage: "square.and.arrow.down.on.square") { chooseFile() }
                 Button("Turn off automatic backup", systemImage: "icloud.slash", role: .destructive) { confirmingStop = true }
             } else {
-                Button("Choose backup folder", systemImage: "icloud.and.arrow.up") { chooseFolder() }
+                Button("Choose where to save backups", systemImage: "icloud.and.arrow.up") { chooseFile() }
+                    .accessibilityIdentifier("chooseBackupFile")
+                Button("Use a folder with daily copies", systemImage: "folder.badge.plus") { chooseFolder() }
                     .accessibilityIdentifier("chooseBackupFolder")
                 if let problem = store.backupProblem {
                     Label(problem, systemImage: "exclamationmark.icloud").font(.caption).foregroundStyle(.orange)
                 }
             }
         } header: { Text("iCloud Drive backup") } footer: {
-            Text("Choose a folder in iCloud Drive, for example iCloud Drive › Subvelle. After every change, Subvelle saves “\(BackupPlan.latestFileName)” there and keeps \(BackupPlan.snapshotsKept) daily copies. iCloud Drive keeps them safe and available on your other devices. To restore, use Import backup. This is a backup, not live sync between devices.")
+            Text("Choose where to save backups: go to iCloud Drive, for example a Subvelle folder, and tap Save (or Move). Subvelle keeps “\(BackupPlan.latestFileName)” there up to date after every change. A folder also keeps \(BackupPlan.snapshotsKept) daily copies; choose it and tap Open. To restore, use Import backup. This is a backup, not live sync between devices.")
         }
-        .confirmationDialog("Turn off automatic backup? Existing backup files stay in the folder.", isPresented: $confirmingStop, titleVisibility: .visible) {
+        .confirmationDialog("Turn off automatic backup? Existing backup files stay where they are.", isPresented: $confirmingStop, titleVisibility: .visible) {
             Button("Turn off", role: .destructive) { store.stopAutoBackup() }
         }
     }

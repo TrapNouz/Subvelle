@@ -75,6 +75,35 @@ import SubspaceCore
         try restored.delete(record)
         XCTAssertTrue(AppStore(container: try Persistence.container(inMemory: true), safetyCopyURL: copy, keychainKey: key).records.isEmpty)
     }
+    func testAutomaticBackupToSavedFileReplacesThatFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let suite = "test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(container: try Persistence.container(inMemory: true), defaults: defaults)
+        let first = SubscriptionRecord(name: "First", amount: 5)
+        try store.save(first)
+        // What the Save screen leaves behind: the exported file at the chosen place.
+        let file = folder.appendingPathComponent(BackupPlan.latestFileName)
+        try store.backupData().write(to: file)
+        await store.setBackupFile(file)
+        XCTAssertTrue(store.backupIsFile)
+        XCTAssertNil(store.backupProblem)
+        XCTAssertEqual(store.backupFolderName, "\(folder.lastPathComponent) › \(BackupPlan.latestFileName)")
+        try store.save(SubscriptionRecord(name: "Second", amount: 7))
+        await store.backUpNow()
+        XCTAssertNil(store.backupProblem)
+        let saved = try JSONDecoder().decode(Backup.self, from: Data(contentsOf: file)).validated()
+        XCTAssertEqual(Set(saved.map(\.name)), ["First", "Second"])
+        // Only the chosen file is written: no dated copies next to it.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [BackupPlan.latestFileName])
+        // The choice survives a relaunch.
+        XCTAssertTrue(AppStore(container: try Persistence.container(inMemory: true), defaults: defaults).backupIsFile)
+        store.stopAutoBackup()
+        XCTAssertFalse(store.backupIsFile)
+    }
     func testEmptyDatabaseNeverOverwritesFolderBackup() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
