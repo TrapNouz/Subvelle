@@ -15,8 +15,6 @@ struct SettingsView: View {
     @Environment(AppStore.self) private var store
     /// One file picker for the whole screen: SwiftUI mishandles several `fileImporter`s in one
     /// hierarchy (the inner one took over, so Import showed a folders-only picker).
-    @State private var picking = false
-    @State private var pickMode = FilePickMode.backupFile
     @State private var exporting = false
     @State private var document = BackupExport()
     @State private var pendingImport: Data?
@@ -50,8 +48,8 @@ struct SettingsView: View {
                                            do { document = BackupExport(data: try store.backupData()); exporting = true }
                                            catch { store.error = error.localizedDescription }
                                        },
-                                       importFile: { pickMode = .backupFile; picking = true },
-                                       chooseFolder: { pickMode = .folder; picking = true })
+                                       importFile: { pick(.backupFile) },
+                                       chooseFolder: { pick(.folder) })
                     } label: {
                         SettingsRow(title: "Backup & restore", detail: store.backupFolderName == nil ? "Manual" : "Automatic", symbol: "externaldrive.fill.badge.icloud", color: .blue)
                     }.accessibilityIdentifier("backupSettings")
@@ -75,15 +73,6 @@ struct SettingsView: View {
                     // ISO 8601 formatting defaults to UTC; use the local day so evening exports are not dated tomorrow.
                     switch outcome { case .success: result = "Backup exported."; store.markExported(); case .failure(let error): store.error = error.localizedDescription }
                 })
-                // Apple's document picker directly, instead of SwiftUI's fileImporter, which on iOS 26
-                // could open the picker without accepting the tapped file.
-                .sheet(isPresented: $picking) {
-                    DocumentPicker(types: pickMode.contentTypes, copiesFile: pickMode == .backupFile) { url in
-                        picking = false
-                        handlePicked(url)
-                    } onCancel: { picking = false }
-                    .ignoresSafeArea()
-                }
                 .alert("Import \(importCount) subscriptions?", isPresented: $confirmation) {
                     Button("Merge backup") {
                         guard let pendingImport else { return }
@@ -249,8 +238,16 @@ struct AboutSettings: View {
 }
 
 extension SettingsView {
-    fileprivate func handlePicked(_ url: URL) {
-        switch pickMode {
+    /// Apple's document picker, presented by UIKit itself. Inside a SwiftUI sheet it lost its
+    /// Open button, so a folder could be browsed but never chosen; SwiftUI's fileImporter on iOS 26
+    /// could also open without accepting the tapped file.
+    fileprivate func pick(_ mode: FilePickMode) {
+        DocumentPickerPresenter.present(types: mode.contentTypes, copiesFile: mode == .backupFile) { url in
+            handlePicked(url, mode: mode)
+        }
+    }
+    fileprivate func handlePicked(_ url: URL, mode: FilePickMode) {
+        switch mode {
         case .folder:
             Task { await store.setBackupFolder(url) }
         case .backupFile:
@@ -270,31 +267,37 @@ extension SettingsView {
 
 /// UIKit's document picker. With `copiesFile`, the chosen file is copied into the app (downloading it
 /// from iCloud first) and the copy's URL is returned; otherwise the original, security-scoped URL.
-struct DocumentPicker: UIViewControllerRepresentable {
-    let types: [UTType]
-    let copiesFile: Bool
-    let onPick: (URL) -> Void
-    let onCancel: () -> Void
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick, onCancel: onCancel) }
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+@MainActor enum DocumentPickerPresenter {
+    /// Kept alive while the picker is on screen (the picker holds its delegate weakly).
+    private static var current: Coordinator?
+
+    static func present(types: [UTType], copiesFile: Bool, onPick: @escaping (URL) -> Void) {
+        guard let presenter = topViewController() else { return }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: copiesFile)
         picker.allowsMultipleSelection = false
         picker.shouldShowFileExtensions = true
-        picker.delegate = context.coordinator
-        return picker
-    }
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {
-        context.coordinator.onPick = onPick
-        context.coordinator.onCancel = onCancel
-    }
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        var onPick: (URL) -> Void
-        var onCancel: () -> Void
-        init(onPick: @escaping (URL) -> Void, onCancel: @escaping () -> Void) { self.onPick = onPick; self.onCancel = onCancel }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            if let url = urls.first { onPick(url) } else { onCancel() }
+        let coordinator = Coordinator { url in
+            current = nil
+            if let url { onPick(url) }
         }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { onCancel() }
+        current = coordinator
+        picker.delegate = coordinator
+        presenter.present(picker, animated: true)
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+
+    @MainActor final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let finish: (URL?) -> Void
+        init(finish: @escaping (URL?) -> Void) { self.finish = finish }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finish(urls.first) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
     }
 }
 
