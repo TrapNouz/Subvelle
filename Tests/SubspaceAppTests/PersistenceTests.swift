@@ -104,6 +104,33 @@ import SubspaceCore
         store.stopAutoBackup()
         XCTAssertFalse(store.backupIsFile)
     }
+    func testWhatsNewShowsOnceAfterUpdateAndCanBeTurnedOff() throws {
+        let suite = "test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let notes = ReleaseNotes(releases: ["1.3.7", "1.3.6", "1.3.5"].map { ReleaseNote(version: $0, date: "2026-11-30", items: [.init(symbol: "sparkles", title: $0, detail: "d")]) })
+        let container = try Persistence.container(inMemory: true)
+        // First install without data: nothing, but the version is remembered.
+        let fresh = AppStore(container: container, defaults: defaults)
+        XCTAssertTrue(fresh.whatsNewOnLaunch(installed: "1.3.5", notes: notes).isEmpty)
+        // Update: shown once, newest first.
+        XCTAssertEqual(AppStore(container: container, defaults: defaults).whatsNewOnLaunch(installed: "1.3.7", notes: notes).map(\.version), ["1.3.7", "1.3.6"])
+        XCTAssertTrue(AppStore(container: container, defaults: defaults).whatsNewOnLaunch(installed: "1.3.7", notes: notes).isEmpty)
+        // Turned off in Settings: the next update shows nothing.
+        let store = AppStore(container: container, defaults: defaults)
+        store.showWhatsNew = false
+        defaults.set("1.3.6", forKey: "lastSeenVersion")
+        XCTAssertTrue(AppStore(container: container, defaults: defaults).whatsNewOnLaunch(installed: "1.3.7", notes: notes).isEmpty)
+        // Used before this feature existed (data, no last-seen version): only the installed release.
+        let olderSuite = "test-\(UUID().uuidString)"
+        let older = try XCTUnwrap(UserDefaults(suiteName: olderSuite))
+        defer { older.removePersistentDomain(forName: olderSuite) }
+        let withData = AppStore(container: try Persistence.container(inMemory: true), defaults: older)
+        try withData.save(SubscriptionRecord(name: "Kept", amount: 1))
+        XCTAssertEqual(withData.whatsNewOnLaunch(installed: "1.3.7", notes: notes).map(\.version), ["1.3.7"])
+        // The bundled log decodes.
+        XCTAssertFalse(AppStore.releaseNotes.releases.isEmpty, "release-notes.json must be in the app bundle")
+    }
     func testEmptyDatabaseNeverOverwritesFolderBackup() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

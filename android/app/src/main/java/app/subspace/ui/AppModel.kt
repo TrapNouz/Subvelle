@@ -7,7 +7,11 @@ import androidx.compose.runtime.Immutable
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.subspace.BuildConfig
 import app.subspace.core.AppJson
+import app.subspace.core.AppVersion
+import app.subspace.core.ReleaseNote
+import app.subspace.core.ReleaseNotes
 import app.subspace.core.Backup
 import app.subspace.core.BackupPlan
 import app.subspace.core.DataException
@@ -43,6 +47,9 @@ data class UiState(
     val appearance: String = "dark",
     val theme: String = "violet",
     val layout: String = "folders",
+    val showWhatsNew: Boolean = true,
+    /** Releases to show in "What's new" after an update; empty when there is nothing to show. */
+    val whatsNew: List<ReleaseNote> = emptyList(),
     val remindersEnabled: Boolean = false,
     val defaultReminder: Int = 3,
     val summary: FinancialSummary = FinancialSummary.of(emptyList(), "CAD", ExchangeRates()),
@@ -89,12 +96,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val records = loaded.getOrElse { emptyList() }
             _state.value = derive(UiState(
                 loaded = true, records = records, rates = settings.rates, currency = settings.currency,
-                appearance = settings.appearance, theme = settings.theme, layout = settings.layout, remindersEnabled = settings.remindersEnabled, defaultReminder = settings.defaultReminder,
+                appearance = settings.appearance, theme = settings.theme, layout = settings.layout, showWhatsNew = settings.showWhatsNew, remindersEnabled = settings.remindersEnabled, defaultReminder = settings.defaultReminder,
                 backupFolderName = settings.backupFolder?.let { settings.backupFolderName }, lastBackup = settings.lastBackup,
                 error = loaded.exceptionOrNull()?.let { "Your subscriptions could not be loaded. The stored data has been preserved. ${it.message ?: ""}" },
             ))
             // Never overwrite a file that failed to load.
             if (loaded.isFailure) return@launch
+            checkWhatsNew(records.isNotEmpty())
             Reminders.schedule(context, settings.remindersEnabled)
             if (_state.value.rates.isStale()) refreshRates(silent = true)
             backUpIfDue()
@@ -157,6 +165,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun setCurrency(code: String) { settings.currency = code; _state.update { derive(it.copy(currency = code)) } }
     fun setAppearance(value: String) { settings.appearance = value; _state.update { it.copy(appearance = value) } }
+    /** The bundled update log; empty if it cannot be read. */
+    val releaseNotes: ReleaseNotes by lazy {
+        runCatching { ReleaseNotes.decode(context.assets.open("release-notes.json").use { it.readBytes().decodeToString() }) }.getOrElse { ReleaseNotes(emptyList()) }
+    }
+    /** At launch: show the releases since the version last opened, once. */
+    private fun checkWhatsNew(hasRecords: Boolean) {
+        val installed = BuildConfig.VERSION_NAME
+        val shown = releaseNotes.toShow(settings.lastSeenVersion, installed, hasRecords || settings.hasAnySetting, settings.showWhatsNew)
+        settings.lastSeenVersion = AppVersion.normalized(installed)
+        if (shown.isNotEmpty()) _state.update { it.copy(whatsNew = shown) }
+    }
+    fun dismissWhatsNew() = _state.update { it.copy(whatsNew = emptyList()) }
+    fun setShowWhatsNew(value: Boolean) { settings.showWhatsNew = value; _state.update { it.copy(showWhatsNew = value) } }
     fun setTheme(value: String) { settings.theme = value; _state.update { it.copy(theme = value) } }
     fun setLayout(value: String) { settings.layout = value; _state.update { it.copy(layout = value) } }
     fun setDefaultReminder(days: Int) { settings.defaultReminder = days; _state.update { it.copy(defaultReminder = days) } }

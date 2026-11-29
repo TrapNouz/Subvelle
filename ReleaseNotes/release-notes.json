@@ -1,0 +1,41 @@
+{
+  "releases": [
+    {
+      "version": "1.3.6",
+      "date": "2026-11-30",
+      "items": [
+        { "symbol": "sparkles", "title": "What’s new after each update", "detail": "This screen now appears the first time you open Subvelle after an update. Turn it off, or read past updates, in Settings › About & updates." }
+      ]
+    },
+    {
+      "version": "1.3.5",
+      "date": "2026-11-29",
+      "items": [
+        { "symbol": "icloud.and.arrow.up", "title": "Choose where to save backups", "detail": "Set up automatic backup with the Save screen, for example in iCloud Drive. Subvelle keeps “Subvelle Backup.json” there up to date after every change." },
+        { "symbol": "doc.badge.gearshape", "title": "More reliable file picker", "detail": "Only one picker opens at a time, and you get a message if it can’t open." }
+      ]
+    },
+    {
+      "version": "1.3.4",
+      "date": "2026-11-29",
+      "items": [
+        { "symbol": "folder", "title": "Backup folder picker", "detail": "The folder picker shows its Open button again." }
+      ]
+    },
+    {
+      "version": "1.3.3",
+      "date": "2026-11-29",
+      "items": [
+        { "symbol": "paintpalette", "title": "Customization", "detail": "Dark, light or system appearance, 8 color themes, and a choice between folders and classic tabs." },
+        { "symbol": "list.bullet.rectangle", "title": "Organized Settings", "detail": "Settings is grouped into pages: Customization, Currency, Notifications, Backup & restore, About and Privacy." }
+      ]
+    },
+    {
+      "version": "1.3.2",
+      "date": "2026-11-28",
+      "items": [
+        { "symbol": "lock.shield", "title": "Your data stays safe", "detail": "Subvelle keeps a safety copy of your subscriptions and restores it automatically if they ever go missing." }
+      ]
+    }
+  ]
+}

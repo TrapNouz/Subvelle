@@ -120,6 +120,34 @@ import SubspaceCore
         app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: panel.midX, dy: panel.minY - 10)).tap()
         XCTAssertTrue(element("folderPanel").waitForNonExistence(timeout: 5), "Tapping outside must dismiss the folder")
     }
+    func testWhatsNewAfterUpdateShowsOnceAndCanBeTurnedOff() throws {
+        try launch(populated: true, environment: ["SUBSPACE_UI_TEST_LAST_SEEN": "1.3.4", "SUBSPACE_UI_TEST_INSTALLED_VERSION": "1.3.6"], waitForHome: false)
+        let sheet = element("whatsNew")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 20), "What's new must appear after an update")
+        XCTAssertTrue(app.staticTexts["What’s new in Subvelle"].exists)
+        XCTAssertTrue(app.staticTexts["What’s new after each update"].exists, "The 1.3.6 notes must be listed")
+        capture("WhatsNew")
+        element("whatsNewContinue").tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 10))
+        // Shown once: not again on the next launch.
+        app.terminate()
+        app.launchEnvironment["SUBSPACE_UI_TEST_RESET"] = "0"
+        app.launch()
+        XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 20))
+        XCTAssertFalse(element("whatsNew").exists)
+        // Settings › About & updates: the setting and the full log.
+        open("Settings")
+        element("aboutSettings").tap()
+        let toggle = element("showWhatsNew")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.value as? String, "1")
+        // The switch itself sits at the trailing edge of the row.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(element("showWhatsNew").value as? String, "0", "The setting must turn off")
+        element("whatsNewLog").tap()
+        XCTAssertTrue(app.staticTexts["Choose where to save backups"].waitForExistence(timeout: 10), "The log lists past releases")
+    }
     func testCustomizationThemeAndClassicTabs() throws {
         try launch(populated: true)
         open("Settings")
@@ -158,7 +186,7 @@ import SubspaceCore
         foldersOption.tap()
         XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 10), "Folders layout must return")
     }
-    private func launch(populated: Bool, largeText: Bool = false, light: Bool = false) throws {
+    private func launch(populated: Bool, largeText: Bool = false, light: Bool = false, environment: [String: String] = [:], waitForHome: Bool = true) throws {
         app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-AppleLanguages", "(en)", "-AppleLocale", "en_CA"]
         app.launchEnvironment = ["SUBSPACE_UI_TEST_ID": UUID().uuidString, "SUBSPACE_UI_TEST_RESET": "1", "SUBSPACE_UI_TEST_LARGE_TEXT": largeText ? "1" : "0", "SUBSPACE_UI_TEST_APPEARANCE": light ? "light" : "dark"]
@@ -182,8 +210,9 @@ import SubspaceCore
             }
             app.launchEnvironment["SUBSPACE_UI_TEST_BACKUP"] = String(decoding: try JSONEncoder().encode(Backup(subscriptions: records)), as: UTF8.self)
         }
+        app.launchEnvironment.merge(environment) { $1 }
         app.launch()
-        XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 20))
+        if waitForHome { XCTAssertTrue(element("folder-overview").waitForExistence(timeout: 20)) }
     }
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     /// Opens a folder from the home screen, closing any open folder first.

@@ -124,6 +124,9 @@ fun AppRoot(state: UiState, model: AppModel) {
         null -> Unit
     }
 
+    if (state.whatsNew.isNotEmpty()) {
+        WhatsNewDialog(state.whatsNew, state.showWhatsNew, model::setShowWhatsNew, model::dismissWhatsNew)
+    }
     state.incomingImport?.let { records ->
         AlertDialog(
             onDismissRequest = model::dismissIncoming,

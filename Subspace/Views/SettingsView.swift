@@ -223,9 +223,18 @@ struct BackupSettings: View {
 }
 
 struct AboutSettings: View {
+    @Environment(AppStore.self) private var store
     var body: some View {
+        @Bindable var store = store
         Form {
             UpdatesSection()
+            Section {
+                NavigationLink {
+                    WhatsNewView(releases: AppStore.releaseNotes.newestFirst)
+                } label: { Label("What’s new", systemImage: "sparkles") }
+                .accessibilityIdentifier("whatsNewLog")
+                Toggle("Show what’s new after updates", isOn: $store.showWhatsNew).accessibilityIdentifier("showWhatsNew")
+            } header: { Text("Update log") } footer: { Text("After an update, Subvelle shows what changed the first time you open it.") }
             Section {
                 NavigationLink("About Subvelle") { AboutSubspaceView() }
                 Label("On-device storage", systemImage: "internaldrive")

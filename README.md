@@ -19,6 +19,7 @@ Subvelle is one app with a native version for each phone platform. Both versions
 - **Backups**: export and import JSON, plus automatic backup after every change to a folder you choose, for example a cloud-drive folder. You can also open a backup straight from Files or another app: **Share → Subvelle** on iPhone, **Open with** or **Share → Subvelle** on Android. Backups from either version import into the other.
 - **Customization**: Settings › Customization lets you pick dark, light or system appearance, one of 8 colour themes (Violet, Ocean, Teal, Forest, Sunset, Rose, Ruby, Graphite), and the layout: the folder home screen or classic tabs at the bottom of the screen.
 - **Organized settings**: Settings is grouped into Personalize, Money (currency and notifications), Your data (backup and restore) and About, each opening its own page.
+- **What's new**: the first time you open Subvelle after an update, it shows what changed. Turn it off, or read past updates, in Settings › About & updates.
 - **About & updates**: Settings shows the installed version, links to this GitHub project, and has a **Check for updates** button that tells you when a newer release is available, with a link to download it.
 - **Accessible**: dark, light or system appearance, dynamic text sizes, screen-reader labels, and reduced-motion support (on iPhone, Reduce Motion turns the folder pop-out into a fade).
 

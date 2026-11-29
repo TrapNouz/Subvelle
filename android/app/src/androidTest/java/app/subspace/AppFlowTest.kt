@@ -18,12 +18,15 @@ import androidx.compose.ui.test.click
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.subspace.BuildConfig
 import app.subspace.core.BillingInterval
 import app.subspace.core.BillingUnit
 import app.subspace.core.Category
 import app.subspace.core.SubscriptionRecord
 import app.subspace.data.SubscriptionStore
 import app.subspace.ui.MainActivity
+import app.subspace.core.ReleaseNotes
+import org.junit.Assert.assertEquals
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -42,7 +45,8 @@ class AppFlowTest {
 
     @Before fun reset() {
         File(context.filesDir, SubscriptionStore.FILE_NAME).delete()
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit()
+        // No "What's new" in tests unless a test asks for it.
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().putString("lastSeenVersion", BuildConfig.VERSION_NAME).commit()
     }
     @After fun close() { scenario?.close() }
     /** Launches and waits for the subscriptions to load (it happens off the main thread). */
@@ -109,6 +113,35 @@ class AppFlowTest {
     }
 
     /** "Open with Subvelle" / "Share → Subvelle": a backup file handed to the app asks, then imports. */
+    @Test fun whatsNewAfterUpdateShowsOnceAndCanBeTurnedOff() {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("lastSeenVersion", "0.0.1").commit()
+        val notes = ReleaseNotes.decode(context.assets.open("release-notes.json").use { it.readBytes().decodeToString() })
+        val expected = notes.toShow("0.0.1", BuildConfig.VERSION_NAME, hasExistingData = true, enabled = true)
+        if (expected.isEmpty()) {
+            // A local build numbered below every logged release: nothing to show.
+            launch()
+            compose.onNodeWithTag("whatsNew").assertDoesNotExist()
+        } else {
+            launch(readyTag = "whatsNew")
+            compose.onNodeWithText(expected.first().items.first().title).assertIsDisplayed()
+            compose.onNodeWithTag("whatsNewContinue").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("whatsNew").fetchSemanticsNodes().isEmpty() }
+        }
+        // Shown once: the version is remembered.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("folder-overview").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(app.subspace.core.AppVersion.normalized(BuildConfig.VERSION_NAME),
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("lastSeenVersion", null))
+        // Settings › About & updates: turn it off, and read the full log.
+        openFolder("settings")
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasTestTag("settingsPage-about"))
+        compose.onNodeWithTag("settingsPage-about").performClick()
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasTestTag("showWhatsNew"))
+        compose.onNodeWithTag("showWhatsNew").performClick()
+        compose.waitUntil(5_000) { !context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("showWhatsNew", true) }
+        compose.onNodeWithText("What’s new").performClick()
+        compose.onNodeWithTag("whatsNewLog").assertExists()
+        compose.onNodeWithText(notes.newestFirst.first().items.first().title).assertExists()
+    }
     @Test fun customizationThemeAndClassicTabs() {
         launch()
         openFolder("settings")

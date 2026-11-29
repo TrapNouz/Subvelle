@@ -5,6 +5,8 @@ import SubspaceCore
 #if DEBUG
 /// Only XCUITest can opt in. No fixture records or test-store resets ship in Release.
 @MainActor enum UITestSupport {
+    /// The installed version as UI tests see it (overridable, since test builds are numbered 1.0.0).
+    static var installedVersion: String { ProcessInfo.processInfo.environment["SUBSPACE_UI_TEST_INSTALLED_VERSION"] ?? UpdateService.installedVersion }
     static func bootstrap() throws -> (ModelContainer, AppStore)? {
         guard ProcessInfo.processInfo.arguments.contains("-ui-testing") else { return nil }
         let environment = ProcessInfo.processInfo.environment
@@ -18,6 +20,10 @@ import SubspaceCore
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let cache = environment["SUBSPACE_UI_TEST_RATES"]?.data(using: .utf8) { defaults.set(cache, forKey: "exchangeRates") }
         defaults.set(environment["SUBSPACE_UI_TEST_APPEARANCE"] == "light" ? "system" : "dark", forKey: "appearance")
+        // No "What's new" in UI tests unless a test asks for it with a last-seen version.
+        if environment["SUBSPACE_UI_TEST_RESET"] == "1" {
+            defaults.set(environment["SUBSPACE_UI_TEST_LAST_SEEN"] ?? UITestSupport.installedVersion, forKey: "lastSeenVersion")
+        }
         let container = try Persistence.container(url: folder.appendingPathComponent("Subscriptions.store"))
         let store = AppStore(container: container, defaults: defaults, safetyCopyURL: folder.appendingPathComponent("Subvelle Backup.json"))
         if let data = environment["SUBSPACE_UI_TEST_BACKUP"]?.data(using: .utf8) { _ = try store.importBackup(data) }

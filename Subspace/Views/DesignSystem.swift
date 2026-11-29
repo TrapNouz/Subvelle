@@ -290,6 +290,8 @@ struct RootView: View {
     @State private var openedBackup: OpenedBackup?
     @State private var tileFrames: [AppTab: CGRect] = [:]
     @State private var rootFrame: CGRect = .zero
+    /// Releases to show in "What's new" after an update.
+    @State private var whatsNew: [ReleaseNote] = []
     var body: some View {
         @Bindable var store = store
         @Bindable var navigation = navigation
@@ -321,6 +323,11 @@ struct RootView: View {
         .transaction { if reduceMotion { $0.animation = nil; $0.disablesAnimations = true } }
         .alert("Subvelle", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) { Button("OK") { store.error = nil } } message: { Text(store.error ?? "") }
         .task {
+            var installed = UpdateService.installedVersion
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-ui-testing") { installed = UITestSupport.installedVersion }
+            #endif
+            whatsNew = store.whatsNewOnLaunch(installed: installed)
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-ui-testing") { return }
             #endif
@@ -340,6 +347,12 @@ struct RootView: View {
                     navigation.sheet = nil
                     openedBackup = OpenedBackup(data: data, count: count)
                 } catch { store.error = error.localizedDescription }
+            }
+        }
+        // On its own view so it never competes with the Add sheet.
+        .background {
+            Color.clear.sheet(isPresented: Binding(get: { !whatsNew.isEmpty }, set: { if !$0 { whatsNew = [] } })) {
+                WhatsNewView(releases: whatsNew, afterUpdate: true).environment(store)
             }
         }
         // On its own view so it never competes with the error alert above.

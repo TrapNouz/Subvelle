@@ -52,6 +52,16 @@ class Settings(context: Context) {
     var layout: String
         get() = prefs.getString("layout", null) ?: "folders"
         set(value) = prefs.edit { putString("layout", value) }
+    /** Settings › About & updates › Show what's new after updates. */
+    var showWhatsNew: Boolean
+        get() = prefs.getBoolean("showWhatsNew", true)
+        set(value) = prefs.edit { putBoolean("showWhatsNew", value) }
+    /** The version last opened, to show "What's new" once after an update. */
+    var lastSeenVersion: String?
+        get() = prefs.getString("lastSeenVersion", null)
+        set(value) = prefs.edit { putString("lastSeenVersion", value) }
+    /** Whether anything was ever saved here (a sign the app was used before, not a first install). */
+    val hasAnySetting: Boolean get() = prefs.contains("reportingCurrency") || prefs.contains("lastBackup") || prefs.contains("appearance")
     var remindersEnabled: Boolean
         get() = prefs.getBoolean("remindersEnabled", false)
         set(value) = prefs.edit { putBoolean("remindersEnabled", value) }

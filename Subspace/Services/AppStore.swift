@@ -34,6 +34,8 @@ import SubspaceCore
     var defaultReminder: Int { didSet { defaults.set(defaultReminder, forKey: "defaultReminder") } }
     var theme: AccentTheme { didSet { defaults.set(theme.rawValue, forKey: "accentTheme"); ThemeState.shared.theme = theme } }
     var layout: AppLayout { didSet { defaults.set(layout.rawValue, forKey: "layout") } }
+    /// Settings › About & updates › Show what's new after updates.
+    var showWhatsNew: Bool { didSet { defaults.set(showWhatsNew, forKey: "showWhatsNew") } }
     init(container: ModelContainer, defaults: UserDefaults = .standard, safetyCopyURL: URL? = nil, keychainKey: String? = nil) {
         self.defaults = defaults
         self.safetyCopyURL = safetyCopyURL
@@ -46,6 +48,7 @@ import SubspaceCore
         defaultReminder = defaults.object(forKey: "defaultReminder") as? Int ?? 3
         theme = AccentTheme(rawValue: defaults.string(forKey: "accentTheme") ?? "") ?? .violet
         layout = AppLayout(rawValue: defaults.string(forKey: "layout") ?? "") ?? .folders
+        showWhatsNew = defaults.object(forKey: "showWhatsNew") as? Bool ?? true
         ThemeState.shared.theme = theme
         backupFolderName = defaults.data(forKey: "backupBookmark") == nil ? nil : defaults.string(forKey: "backupFolderName")
         lastBackup = defaults.object(forKey: "lastBackup") as? Date
@@ -92,6 +95,22 @@ import SubspaceCore
             try? data.write(to: url, options: [.atomic])
         }
         if let key = keychainKey { SafetyKeychain.write(data, account: key) }
+    }
+    /// The bundled update log (the same file as on Android); empty if it cannot be read.
+    nonisolated static let releaseNotes: ReleaseNotes = {
+        guard let url = Bundle.main.url(forResource: "release-notes", withExtension: "json"),
+              let data = try? Data(contentsOf: url), let notes = try? ReleaseNotes.decode(data) else { return ReleaseNotes(releases: []) }
+        return notes
+    }()
+    /// Called once at launch: the releases to show in "What's new" since the version last opened,
+    /// then remembers the installed version so they are shown only once.
+    func whatsNewOnLaunch(installed: String, notes: ReleaseNotes = AppStore.releaseNotes) -> [ReleaseNote] {
+        let lastSeen = defaults.string(forKey: "lastSeenVersion")
+        // Data or settings from an earlier version mean an update, not a first install.
+        let used = !records.isEmpty || lastBackup != nil || defaults.object(forKey: "reportingCurrency") != nil
+        let shown = notes.toShow(lastSeen: lastSeen, installed: installed, hasExistingData: used, enabled: showWhatsNew)
+        defaults.set(AppVersion.normalized(installed), forKey: "lastSeenVersion")
+        return shown
     }
     var visible: [SubscriptionRecord] { records.filter { !$0.archived } }
     /// Totals and the next payment for each plan. Stored and recomputed only when records, rates,

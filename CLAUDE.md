@@ -10,6 +10,9 @@ Android (`android/`, Kotlin + Compose). Code folders and modules keep the old in
   `x.(y+1).0`: 1.3.0 → 1.3.1 → … → 1.3.9 → 1.4.0. Get the next number with
   `python3 Tools/next_version.py` (reads the latest tag) or `python3 Tools/next_version.py 1.3.9`.
 - **Every release has both apps** with the same version: the iPhone IPA and the signed Android APK.
+- **Update log:** before building a release, add it at the top of `ReleaseNotes/release-notes.json`
+  (version, date, and short user-facing items with an SF Symbol name). Both apps show it once after
+  updating ("What's new"), unless turned off in Settings › About & updates.
 - **Publish only when both builds pass.** If a build fails, fix it and run it again; publish nothing
   from a failed run.
 - **Never cancel a running CI run** (yours or anyone's). Start a new run instead if needed.

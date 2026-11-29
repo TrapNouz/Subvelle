@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.GridView
@@ -118,7 +119,9 @@ fun SettingsScreen(state: UiState, model: AppModel) {
 
     // Settings is a list of groups; each opens its own page. Back returns to the list.
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-    BackHandler(enabled = page != null) { page = null }
+    // Back from the update log returns to About & updates; from any other page, to the list.
+    val goBack = { page = if (page == SettingsPage.WHATS_NEW) SettingsPage.ABOUT else null }
+    BackHandler(enabled = page != null) { goBack() }
     val current = page
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("settingsScroll"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (current == null) {
@@ -143,8 +146,8 @@ fun SettingsScreen(state: UiState, model: AppModel) {
             Text("Built for a clearer financial orbit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).testTag("settingsBottom"))
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { page = null }, modifier = Modifier.testTag("settingsBack")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Spacer(Modifier.size(6.dp)); Text("Settings")
+                TextButton(onClick = goBack, modifier = Modifier.testTag("settingsBack")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Spacer(Modifier.size(6.dp)); Text(if (current == SettingsPage.WHATS_NEW) "About" else "Settings")
                 }
                 Spacer(Modifier.weight(1f))
                 Text(current.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
@@ -225,12 +228,17 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                         null -> Unit
                     }
                 }
+                    FormSection("Update log", "After an update, Subvelle shows what changed the first time you open it.") {
+                        SettingRow("What’s new", icon = Icons.Rounded.AutoAwesome) { page = SettingsPage.WHATS_NEW }
+                        SwitchRow("Show what’s new after updates", state.showWhatsNew, Modifier.testTag("showWhatsNew"), model::setShowWhatsNew)
+                    }
                     FormSection("About Subvelle") {
                         SettingRow("On-device storage · No accounts, ads, or tracking")
                         SettingRow("Data & privacy details") { privacy = true }
                     }
                 }
                 SettingsPage.PRIVACY -> Unit
+                SettingsPage.WHATS_NEW -> ReleaseNotesList(model.releaseNotes.newestFirst, Modifier.testTag("whatsNewLog"))
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -273,6 +281,7 @@ enum class SettingsPage(val title: String, val icon: ImageVector, val tint: Colo
     BACKUP("Backup & restore", Icons.Rounded.Backup, Color(0xFF2F7CE0)),
     ABOUT("About & updates", Icons.Rounded.Info, Color(0xFF7A7A85)),
     PRIVACY("Privacy", Icons.Rounded.Shield, Color(0xFF5856D6)),
+    WHATS_NEW("What’s new", Icons.Rounded.AutoAwesome, Color(0xFFE0A030)),
 }
 
 /** A row that opens a Settings page: coloured icon, title, current value and a chevron. */

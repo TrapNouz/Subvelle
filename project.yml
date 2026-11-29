@@ -23,6 +23,9 @@ targets:
     sources:
       - path: Subspace
         excludes: [Core]
+      # The update log, shared with the Android app.
+      - path: ReleaseNotes/release-notes.json
+        buildPhase: resources
     dependencies:
       - package: SubspaceCore
     # Lets Files and the share sheet hand a JSON backup to the app ("Share → Subvelle").

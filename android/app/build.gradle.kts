@@ -15,6 +15,8 @@ val keystoreFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")
 
 android {
     namespace = "app.subspace"
+    // The update log, shared with the iPhone app.
+    sourceSets.getByName("main").assets.srcDir("../../ReleaseNotes")
     compileSdk = 36
 
     defaultConfig {
