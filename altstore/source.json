@@ -27,6 +27,15 @@
       },
       "versions": [
         {
+          "version": "1.3.6",
+          "buildVersion": "34",
+          "date": "2026-11-29T21:24:14Z",
+          "localizedDescription": "Subvelle v1.3.6. Release notes: https://github.com/TrapNouz/Subvelle/releases/tag/v1.3.6",
+          "downloadURL": "https://github.com/TrapNouz/Subvelle/releases/download/v1.3.6/Subvelle-1.3.6-34.ipa",
+          "size": 1656248,
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.3.5",
           "buildVersion": "32",
           "date": "2026-11-29T20:19:30Z",
@@ -144,11 +153,11 @@
           "minOSVersion": "26.0"
         }
       ],
-      "version": "1.3.5",
-      "versionDate": "2026-11-29T20:19:30Z",
-      "versionDescription": "Subvelle v1.3.5. Release notes: https://github.com/TrapNouz/Subvelle/releases/tag/v1.3.5",
-      "downloadURL": "https://github.com/TrapNouz/Subvelle/releases/download/v1.3.5/Subvelle-1.3.5-32.ipa",
-      "size": 1594976
+      "version": "1.3.6",
+      "versionDate": "2026-11-29T21:24:14Z",
+      "versionDescription": "Subvelle v1.3.6. Release notes: https://github.com/TrapNouz/Subvelle/releases/tag/v1.3.6",
+      "downloadURL": "https://github.com/TrapNouz/Subvelle/releases/download/v1.3.6/Subvelle-1.3.6-34.ipa",
+      "size": 1656248
     }
   ],
   "news": []
