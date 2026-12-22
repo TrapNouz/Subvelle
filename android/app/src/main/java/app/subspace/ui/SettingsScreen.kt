@@ -192,7 +192,7 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                         SettingRow("Folder", folder)
                         SettingRow("Last backup", state.lastBackup?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it).toString() } ?: "Not yet")
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { SettingRow("Back up now", icon = Icons.Rounded.Backup, onClick = if (state.backingUp) null else model::backUpNow) }
+                            Column(Modifier.weight(1f)) { SettingRow("Back up now", icon = Icons.Rounded.Backup, onClick = if (state.backingUp || state.records.isEmpty()) null else model::backUpNow) }
                             if (state.backingUp) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                         SettingRow("Change folder", icon = Icons.Rounded.FolderOpen) { folderPicker.launch(null) }

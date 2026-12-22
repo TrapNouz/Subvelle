@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit
 object Reminders {
     const val CHANNEL_ID = "renewal_reminders"
     private const val WORK_NAME = "daily_renewal_reminders"
+    private val REMINDER_TIME: LocalTime = LocalTime.of(9, 0)
 
     /** Payments due for a reminder on [today]: their date minus the reminder offset. */
     fun dueToday(records: List<SubscriptionRecord>, today: LocalDate): List<Pair<SubscriptionRecord, LocalDate>> {
@@ -64,13 +65,17 @@ object Reminders {
     fun schedule(context: Context, enabled: Boolean, now: LocalDateTime = LocalDateTime.now()) {
         val manager = WorkManager.getInstance(context)
         if (!enabled) { manager.cancelUniqueWork(WORK_NAME); return }
-        val nineToday = now.toLocalDate().atTime(LocalTime.of(9, 0))
+        val nineToday = now.toLocalDate().atTime(REMINDER_TIME)
         val next = if (now.isBefore(nineToday)) nineToday else nineToday.plusDays(1)
         val request = OneTimeWorkRequestBuilder<ReminderWorker>()
             .setInitialDelay(Duration.between(now, next).toMillis(), TimeUnit.MILLISECONDS)
             .build()
         manager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
     }
+
+    /** After 9 AM, posts today's reminders if the daily job has not run yet. */
+    fun catchUp(context: Context, now: LocalDateTime = LocalDateTime.now()): Int =
+        if (now.toLocalTime() < REMINDER_TIME) 0 else postDue(context, now.toLocalDate())
 
     /** Posts today's reminders once per day. Returns how many were posted. */
     fun postDue(context: Context, today: LocalDate = LocalDate.now()): Int {

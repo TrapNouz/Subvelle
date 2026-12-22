@@ -257,6 +257,11 @@ extension SettingsView {
     /// The Save screen (the same one Export backup uses) for "Subvelle Backup.json". Where it is
     /// saved becomes the automatic-backup file, kept up to date after every change.
     fileprivate func chooseBackupFile() {
+        // Saving over an existing backup with an empty list would destroy it.
+        guard !store.records.isEmpty else {
+            store.error = "Add a subscription or import a backup first. An empty backup could replace a good one."
+            return
+        }
         do {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -431,7 +436,7 @@ struct AutoBackupSection: View {
                 }
                 Button { Task { await store.backUpNow() } } label: {
                     HStack { Text("Back up now"); Spacer(); if store.backingUp { ProgressView() } else { Image(systemName: "arrow.clockwise.icloud") } }
-                }.disabled(store.backingUp)
+                }.disabled(store.backingUp || store.records.isEmpty)
                 Button("Choose another location", systemImage: "square.and.arrow.down.on.square") { chooseFile() }
                 Button("Turn off automatic backup", systemImage: "icloud.slash", role: .destructive) { confirmingStop = true }
             } else {

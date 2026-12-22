@@ -30,7 +30,10 @@ class SubscriptionStore(context: Context) {
         try { stream.write(bytes); file.finishWrite(stream) } catch (error: Exception) { file.failWrite(stream); throw error }
     }
 
-    companion object { const val FILE_NAME = "subscriptions.json" }
+    /** Copies a file that could not be read aside, so the next change does not overwrite the only copy. */
+    fun keepUnreadable() { file.baseFile.copyTo(File(file.baseFile.parentFile, UNREADABLE_NAME), overwrite = true) }
+
+    companion object { const val FILE_NAME = "subscriptions.json"; const val UNREADABLE_NAME = "subscriptions-unreadable.json" }
 }
 
 /** Small preferences, mirrored from the iOS app's UserDefaults keys. */
@@ -80,6 +83,13 @@ class Settings(context: Context) {
     var lastBackup: Long?
         get() = prefs.getLong("lastBackup", 0).takeIf { it > 0 }
         set(value) = prefs.edit { putLong("lastBackup", value ?: 0) }
+    /**
+     * A change has not reached the automatic backup yet; caught up at the next launch if the app
+     * closes first. Versions before 1.3.7 did not record this and may have missed changes.
+     */
+    var backupPending: Boolean
+        get() = prefs.getBoolean("backupPending", backupFolder != null)
+        set(value) = prefs.edit { putBoolean("backupPending", value) }
     /** Last calendar day (ISO) on which reminder notifications were posted, to avoid duplicates. */
     var lastReminderDay: String?
         get() = prefs.getString("lastReminderDay", null)

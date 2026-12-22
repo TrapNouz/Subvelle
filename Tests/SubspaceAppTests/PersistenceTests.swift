@@ -104,6 +104,125 @@ import SubspaceCore
         store.stopAutoBackup()
         XCTAssertFalse(store.backupIsFile)
     }
+    /// The Save screen gives the app access to the chosen file only, not to the folder around it.
+    /// A read-only folder with a writable file reproduces that: nothing can be created beside the file.
+    func testBackupToSavedFileWorksWithoutAccessToItsFolder() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (defaults, cleanUp) = try temporaryDefaults()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            try? FileManager.default.removeItem(at: folder)
+            cleanUp()
+        }
+        let store = AppStore(container: try Persistence.container(inMemory: true), defaults: defaults)
+        try store.save(SubscriptionRecord(name: "A much longer name, so the next backup is shorter", amount: 5, notes: String(repeating: "n", count: 500)))
+        let file = folder.appendingPathComponent(BackupPlan.latestFileName)
+        try store.backupData().write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        // What went wrong before: an atomic write needs a temporary file next to the backup.
+        XCTAssertThrowsError(try Data("{}".utf8).write(to: file, options: .atomic))
+
+        await store.setBackupFile(file)
+        XCTAssertNil(store.backupProblem)
+        XCTAssertNotNil(store.lastBackup)
+        try store.delete(try XCTUnwrap(store.records.first))
+        try store.save(SubscriptionRecord(name: "Short", amount: 7))
+        await store.backUpNow()
+        XCTAssertNil(store.backupProblem)
+        XCTAssertEqual(try JSONDecoder().decode(Backup.self, from: Data(contentsOf: file)).validated().map(\.name), ["Short"])
+    }
+    /// A change made just before the app closes is backed up at the next launch, not a day later.
+    func testChangeMissedByTheBackupIsCaughtUpAtNextLaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (defaults, cleanUp) = try temporaryDefaults()
+        defer { try? FileManager.default.removeItem(at: folder); cleanUp() }
+        let container = try Persistence.container(inMemory: true)
+        var store: AppStore? = AppStore(container: container, defaults: defaults)
+        try store?.save(SubscriptionRecord(name: "First", amount: 5))
+        await store?.setBackupFolder(folder)
+        XCTAssertEqual(store?.backupPending, false)
+        try store?.save(SubscriptionRecord(name: "Last second", amount: 6))
+        XCTAssertEqual(store?.backupPending, true)
+        store = nil // Closed before the two-second delay is over.
+
+        let relaunched = AppStore(container: container, defaults: defaults)
+        XCTAssertTrue(relaunched.backupPending)
+        await relaunched.backUpIfDue()
+        XCTAssertFalse(relaunched.backupPending)
+        let latest = try Data(contentsOf: folder.appendingPathComponent(BackupPlan.latestFileName))
+        XCTAssertEqual(Set(try JSONDecoder().decode(Backup.self, from: latest).validated().map(\.name)), ["First", "Last second"])
+    }
+    func testLeavingTheAppFinishesAPendingBackup() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (defaults, cleanUp) = try temporaryDefaults()
+        defer { try? FileManager.default.removeItem(at: folder); cleanUp() }
+        let store = AppStore(container: try Persistence.container(inMemory: true), defaults: defaults)
+        try store.save(SubscriptionRecord(name: "First", amount: 5))
+        await store.setBackupFolder(folder)
+        try store.save(SubscriptionRecord(name: "Second", amount: 6))
+        await store.finishPendingBackup()?.value
+        XCTAssertFalse(store.backupPending)
+        let latest = try Data(contentsOf: folder.appendingPathComponent(BackupPlan.latestFileName))
+        XCTAssertEqual(try JSONDecoder().decode(Backup.self, from: latest).validated().count, 2)
+    }
+    /// Choosing another place while a backup runs: the new place gets the backup and stays chosen.
+    func testChangingLocationDuringABackupKeepsTheNewLocation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let old = root.appendingPathComponent("Old", isDirectory: true), new = root.appendingPathComponent("New", isDirectory: true)
+        for folder in [old, new] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let (defaults, cleanUp) = try temporaryDefaults()
+        defer { try? FileManager.default.removeItem(at: root); cleanUp() }
+        let store = AppStore(container: try Persistence.container(inMemory: true), defaults: defaults)
+        try store.save(SubscriptionRecord(name: "Kept", amount: 5))
+        await store.setBackupFolder(old)
+        async let first: Void = store.backUpNow()
+        async let second: Void = store.setBackupFolder(new)
+        _ = await (first, second)
+        for _ in 0..<100 where store.backingUp { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.backupFolderName, "New")
+        XCTAssertNil(store.backupProblem)
+        XCTAssertFalse(store.backupPending)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: new.appendingPathComponent(BackupPlan.latestFileName).path))
+    }
+    /// One unreadable record hides the list; saving then must not replace the good copies.
+    func testUnreadableDatabaseNeverReplacesTheSafetyCopyOrBackup() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (defaults, cleanUp) = try temporaryDefaults()
+        defer { try? FileManager.default.removeItem(at: folder); cleanUp() }
+        let copy = folder.appendingPathComponent("Safety.json")
+        let container = try Persistence.container(inMemory: true)
+        let record = SubscriptionRecord(name: "Good", amount: 5)
+        let first = AppStore(container: container, defaults: defaults, safetyCopyURL: copy)
+        try first.save(record)
+        await first.setBackupFolder(folder)
+        let good = try Data(contentsOf: copy)
+        let context = ModelContext(container)
+        let entity = try XCTUnwrap(context.fetch(FetchDescriptor<StoredSubscription>()).first)
+        entity.payload = Data("not json".utf8)
+        try context.save()
+
+        let broken = AppStore(container: container, defaults: defaults, safetyCopyURL: copy)
+        XCTAssertNotNil(broken.error)
+        try broken.save(SubscriptionRecord(name: "Added later", amount: 1))
+        XCTAssertEqual(try Data(contentsOf: copy), good, "The safety copy must keep the last good data")
+        await broken.backUpNow()
+        XCTAssertNotNil(broken.backupProblem)
+        let latest = try Data(contentsOf: folder.appendingPathComponent(BackupPlan.latestFileName))
+        XCTAssertEqual(try JSONDecoder().decode(Backup.self, from: latest).validated(), [record])
+        // Importing the backup repairs the record and everything works again.
+        XCTAssertEqual(try broken.importBackup(latest), 1)
+        XCTAssertEqual(Set(broken.records.map(\.name)), ["Good", "Added later"])
+        await broken.backUpNow()
+        XCTAssertNil(broken.backupProblem)
+    }
+    private func temporaryDefaults() throws -> (UserDefaults, () -> Void) {
+        let suite = "test-\(UUID().uuidString)"
+        return (try XCTUnwrap(UserDefaults(suiteName: suite)), { UserDefaults().removePersistentDomain(forName: suite) })
+    }
     func testWhatsNewShowsOnceAfterUpdateAndCanBeTurnedOff() throws {
         let suite = "test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

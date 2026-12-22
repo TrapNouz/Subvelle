@@ -45,6 +45,7 @@ class AppFlowTest {
 
     @Before fun reset() {
         File(context.filesDir, SubscriptionStore.FILE_NAME).delete()
+        File(context.filesDir, SubscriptionStore.UNREADABLE_NAME).delete()
         // No "What's new" in tests unless a test asks for it.
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().putString("lastSeenVersion", BuildConfig.VERSION_NAME).commit()
     }
@@ -179,6 +180,25 @@ class AppFlowTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Import 1 subscriptions?").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Merge backup").performClick()
         compose.onNodeWithTag("row-Shared plan").assertIsDisplayed()
+    }
+
+    /** An unreadable data file is set aside, and an incomplete list is never written over the backup. */
+    @Test fun unreadableDataIsKeptAndNeverBackedUp() {
+        File(context.filesDir, SubscriptionStore.FILE_NAME).writeText("{ damaged")
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("backupFolder", "content://com.android.externalstorage.documents/tree/primary%3ASubvelle").putString("backupFolderName", "Subvelle").commit()
+        launch()
+        compose.onNodeWithText("could not be loaded", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("OK").performClick()
+        assertEquals("{ damaged", File(context.filesDir, SubscriptionStore.UNREADABLE_NAME).readText())
+        // Coming back to the app is when the empty list used to be written over the good backup.
+        scenario?.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        scenario?.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        openFolder("settings")
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasTestTag("settingsPage-backup"))
+        compose.onNodeWithTag("settingsPage-backup").performClick()
+        compose.onNodeWithTag("settingsScroll").performScrollToNode(hasText("last good backup was left as it is", substring = true))
+        compose.onNodeWithText("last good backup was left as it is", substring = true).assertIsDisplayed()
     }
 
     /** 300 plans across currencies and intervals: every tab must render and scroll to its end. */

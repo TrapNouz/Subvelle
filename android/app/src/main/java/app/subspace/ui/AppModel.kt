@@ -87,12 +87,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Serializes disk writes in the order they were requested. */
     private val io = Dispatchers.IO.limitedParallelism(1)
     private var backupJob: Job? = null
+    /** The stored list could not be read: [UiState.records] is incomplete and must not replace the backup. */
+    private var loadFailed = false
+    /** Counts changes, so a change made while a backup is being written is not marked as backed up. */
+    private var changeCount = 0
+    /** Another backup was asked for while one was running. */
+    private var backupAgain = false
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val loaded = withContext(io) { runCatching { store.load() ?: emptyList() } }
+            val loaded = withContext(io) { runCatching { store.load() ?: emptyList() }.onFailure { runCatching { store.keepUnreadable() } } }
+            loadFailed = loaded.isFailure
             val records = loaded.getOrElse { emptyList() }
             _state.value = derive(UiState(
                 loaded = true, records = records, rates = settings.rates, currency = settings.currency,
@@ -103,6 +110,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             // Never overwrite a file that failed to load.
             if (loaded.isFailure) return@launch
             checkWhatsNew(records.isNotEmpty())
+            // Scheduling replaces a job that is late today (Android may delay it), so post today's first.
+            withContext(io) { runCatching { Reminders.catchUp(context) } }
             Reminders.schedule(context, settings.remindersEnabled)
             if (_state.value.rates.isStale()) refreshRates(silent = true)
             backUpIfDue()
@@ -148,6 +157,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Merges validated records: matching IDs are replaced, others kept. */
     fun importRecords(imported: List<SubscriptionRecord>) {
         val ids = imported.map { it.id }.toSet()
+        if (imported.isNotEmpty()) loadFailed = false // Restored from a backup.
         updateRecords(_state.value.records.filter { it.id !in ids } + imported)
     }
 
@@ -238,14 +248,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         // Release the previous folder's permission so they don't accumulate.
         settings.backupFolder?.let { old -> if (old != uri.toString()) runCatching { context.contentResolver.releasePersistableUriPermission(old.toUri(), flags) } }
         val name = FolderBackup.displayName(context, uri)
-        settings.backupFolder = uri.toString(); settings.backupFolderName = name
+        settings.backupFolder = uri.toString(); settings.backupFolderName = name; settings.backupPending = true
         _state.update { it.copy(backupFolderName = name, backupProblem = null) }
         backUpNow()
     }
     fun stopAutoBackup() {
         backupJob?.cancel()
         settings.backupFolder?.let { runCatching { context.contentResolver.releasePersistableUriPermission(it.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
-        settings.backupFolder = null; settings.backupFolderName = null
+        settings.backupFolder = null; settings.backupFolderName = null; settings.backupPending = false
         _state.update { it.copy(backupFolderName = null, backupProblem = null) }
     }
     fun markExported() = recordBackup()
@@ -256,23 +266,43 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
     fun backUpIfDue() {
         val state = _state.value
-        if (state.backupFolderName != null && (state.backupProblem != null || BackupPlan.isDue(state.lastBackup))) backUpNow()
+        if (state.backupFolderName != null && BackupPlan.shouldCatchUp(state.lastBackup, settings.backupPending, state.backupProblem != null)) backUpNow()
     }
     fun backUpNow() {
         val folder = settings.backupFolder ?: return
-        if (_state.value.backingUp) { scheduleAutoBackup(); return }
+        if (_state.value.backingUp) { backupAgain = true; return }
+        if (!BackupPlan.mayReplaceBackup(_state.value.records.size, loadFailed)) {
+            if (loadFailed) _state.update { it.copy(backupProblem = "Your subscriptions could not be loaded, so the last good backup was left as it is. Use Import backup to restore them.") }
+            return
+        }
         _state.update { it.copy(backingUp = true) }
+        val change = changeCount
         val bytes = backupBytes()
         viewModelScope.launch {
             val result = withContext(io) { runCatching { FolderBackup.write(context, folder.toUri(), bytes) } }
-            if (settings.backupFolder == null) { _state.update { it.copy(backingUp = false) }; return@launch }
-            if (result.isSuccess) recordBackup()
-            _state.update { it.copy(backingUp = false, backupProblem = result.exceptionOrNull()?.let { e -> "The last automatic backup failed. ${e.message ?: ""}" }) }
+            // Turned off, or moved to another folder, while the write ran: this result no longer applies.
+            if (settings.backupFolder == folder) {
+                if (result.isSuccess) {
+                    recordBackup()
+                    if (change == changeCount) settings.backupPending = false
+                }
+                _state.update { it.copy(backupProblem = result.exceptionOrNull()?.let { e -> "The last automatic backup failed. ${e.message ?: ""}" }) }
+            }
+            _state.update { it.copy(backingUp = false) }
+            if (backupAgain) { backupAgain = false; backUpNow() }
         }
+    }
+    /** Leaving the app: write a waiting change now instead of after the usual delay. */
+    fun finishPendingBackup() {
+        if (!_state.value.loaded || settings.backupFolder == null || !settings.backupPending) return
+        backupJob?.cancel()
+        backUpNow()
     }
     /** Coalesces bursts of edits (for example, an import) into one backup a moment later. */
     private fun scheduleAutoBackup() {
         if (settings.backupFolder == null) return
+        changeCount++
+        settings.backupPending = true
         backupJob?.cancel()
         backupJob = viewModelScope.launch { delay(2_000); backUpNow() }
     }

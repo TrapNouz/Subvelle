@@ -25,6 +25,16 @@ public enum BackupPlan {
         guard let lastBackup else { return true }
         return now.timeIntervalSince(lastBackup) >= 86_400
     }
+    /// At launch or on return to the app: back up now when a change never reached the backup, the last
+    /// attempt failed, or a day has passed.
+    public static func shouldCatchUp(lastBackup: Date?, pending: Bool, failed: Bool, now: Date = .now) -> Bool {
+        pending || failed || isDue(lastBackup: lastBackup, now: now)
+    }
+    /// The name Files shows for a location; Apple's folders have internal names on disk.
+    public static func locationName(_ name: String) -> String {
+        name.replacingOccurrences(of: "com~apple~CloudDocs", with: "iCloud Drive")
+            .replacingOccurrences(of: "File Provider Storage", with: "On My iPhone")
+    }
     /// Warn when no backup of any kind has completed for `overdueAfterDays` calendar days.
     public static func isOverdue(lastBackup: Date?, now: Date = .now, calendar: Calendar = .current) -> Bool {
         guard let lastBackup else { return true }

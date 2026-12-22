@@ -76,6 +76,14 @@ object BackupPlan {
         names.filter(::isSnapshot).sortedDescending().drop(maxOf(keep, 0)).sorted()
     fun isDue(lastBackupMillis: Long?, nowMillis: Long = System.currentTimeMillis()): Boolean =
         lastBackupMillis == null || nowMillis - lastBackupMillis >= 86_400_000
+    /**
+     * At launch or on return to the app: back up now when a change never reached the backup, the
+     * last attempt failed, or a day has passed.
+     */
+    fun shouldCatchUp(lastBackupMillis: Long?, pending: Boolean, failed: Boolean, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        pending || failed || isDue(lastBackupMillis, nowMillis)
+    /** An empty or unreadable list must never replace the last good backup (for example after storage loss). */
+    fun mayReplaceBackup(recordCount: Int, loadFailed: Boolean): Boolean = recordCount > 0 && !loadFailed
     fun isOverdue(lastBackupMillis: Long?, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): Boolean {
         if (lastBackupMillis == null) return true
         val day = java.time.Instant.ofEpochMilli(lastBackupMillis).atZone(zone).toLocalDate()

@@ -167,6 +167,15 @@ class CoreTest {
         assertEquals(listOf("Subvelle Backup 2026-01-01.json", "Subvelle Backup 2026-01-02.json"), BackupPlan.snapshotsToPrune(snapshots.shuffled() + listOf(BackupPlan.LATEST_FILE_NAME, "Notes.txt")))
         assertTrue(BackupPlan.isDue(null)); assertFalse(BackupPlan.isDue(1000, 1000 + 3_600_000))
         assertTrue(BackupPlan.isOverdue(null))
+        // A change that never reached the backup, or a failed backup, is retried without waiting a day.
+        assertFalse(BackupPlan.shouldCatchUp(1000, pending = false, failed = false, nowMillis = 61_000))
+        assertTrue(BackupPlan.shouldCatchUp(1000, pending = true, failed = false, nowMillis = 61_000))
+        assertTrue(BackupPlan.shouldCatchUp(1000, pending = false, failed = true, nowMillis = 61_000))
+        assertTrue(BackupPlan.shouldCatchUp(1000, pending = false, failed = false, nowMillis = 1000 + 86_400_000))
+        // An empty or unreadable database never replaces a good backup.
+        assertFalse(BackupPlan.mayReplaceBackup(recordCount = 0, loadFailed = false))
+        assertFalse(BackupPlan.mayReplaceBackup(recordCount = 1, loadFailed = true))
+        assertTrue(BackupPlan.mayReplaceBackup(recordCount = 1, loadFailed = false))
     }
 
     // ---- Cross-platform: a backup written by the real iOS code (SubspaceCore) must load here, ----

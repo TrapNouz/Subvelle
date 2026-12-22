@@ -337,6 +337,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.refreshDerived(); store.scheduleNotifications(); Task { await store.backUpIfDue() } }
+            else if phase == .background { store.finishPendingBackup() }
         }
         // "Share → Subvelle" or "Open in Subvelle" from Files, Mail, Messages and other apps.
         .onOpenURL { url in

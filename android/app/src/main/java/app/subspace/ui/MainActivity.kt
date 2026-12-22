@@ -110,6 +110,7 @@ fun AppRoot(state: UiState, model: AppModel) {
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refreshDay(); model.backUpIfDue() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.finishPendingBackup() }
 
     if (state.loaded && state.layout == "tabs") ClassicTabs(state, model, actions, openFolder ?: Tab.OVERVIEW, onSelect = { openFolder = it })
     else if (state.loaded) FolderHome(state, model, actions, openFolder, onOpen = { openFolder = it }, onClose = { openFolder = null })

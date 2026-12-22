@@ -152,7 +152,7 @@ Changing an app ID creates a separate app with separate data, so export a backup
 
 - **Saving:** each version saves atomically and never deletes or recreates stored data that fails to load; a load failure is reported and the stored bytes are kept.
 - **Imports:** a file picked on iPhone is copied into the app first (downloaded from iCloud if needed). The whole file is validated before anything changes, and Subvelle asks before merging. Unsupported versions, duplicate IDs, invalid records, more than 10,000 records, and files over 20 MB are rejected.
-- **Automatic backups:** writes are atomic or coordinated, a short burst of edits produces one backup, and a backup is retried at launch after a failure or when the last one is a day old. Fourteen daily copies are kept, and other files in the folder are never touched.
+- **Automatic backups:** writes are atomic or coordinated, a short burst of edits produces one backup, and a backup is retried at launch after a failure, when a change had not reached it before the app closed, or when the last one is a day old. An empty or unreadable list never replaces a backup. Fourteen daily copies are kept, and other files in the folder are never touched.
 - **Reminders:** on iPhone, the earliest 60 reminders in a rolling two-year window are queued and refreshed on launch and after edits. On Android, a daily background job posts that day's reminders, survives reboots, and never posts the same day twice. Delivery always depends on the phone's notification, Focus and battery settings.
 
 See [`VALIDATION.md`](VALIDATION.md) for what has been tested and what still needs checking on real phones.

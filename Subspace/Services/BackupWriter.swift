@@ -17,9 +17,10 @@ enum BackupWriter {
         catch { throw DataError.invalid("The backup \(isFile ? "file" : "folder") can no longer be found. Choose it again in Settings.") }
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
-        let refreshed = stale ? try bookmarkData(for: folder) : nil
+        // Best effort: the stale bookmark still resolved, so the backup itself can go ahead.
+        let refreshed = stale ? try? bookmarkData(for: folder) : nil
         if isFile {
-            try coordinatedWrite(data, to: folder)
+            try coordinatedWrite(data, to: folder, inPlace: true)
             return refreshed
         }
         try coordinatedWrite(data, to: folder.appendingPathComponent(BackupPlan.latestFileName))
@@ -33,11 +34,17 @@ enum BackupWriter {
     static func bookmarkData(for folder: URL) throws -> Data {
         try folder.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
-    private static func coordinatedWrite(_ data: Data, to url: URL) throws {
+    /// `inPlace` rewrites the existing file. The Save screen grants access to that one file, not to its
+    /// folder, so an atomic write fails there: it needs to create a temporary file beside it. The
+    /// result is read back, because an in-place write can stop halfway.
+    private static func coordinatedWrite(_ data: Data, to url: URL, inPlace: Bool = false) throws {
         var coordinationError: NSError?
         var writeError: (any Error)?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
-            do { try data.write(to: target, options: .atomic) } catch { writeError = error }
+            do {
+                try data.write(to: target, options: inPlace ? [] : .atomic)
+                if inPlace, try Data(contentsOf: target) != data { throw DataError.invalid("The backup file could not be written completely.") }
+            } catch { writeError = error }
         }
         if let coordinationError { throw coordinationError }
         if let writeError { throw writeError }

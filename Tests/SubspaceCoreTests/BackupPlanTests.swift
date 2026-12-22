@@ -40,4 +40,22 @@ import Testing
         #expect(!BackupPlan.isOverdue(lastBackup: try date(2026, 11, 20, hour: 0), now: now, calendar: calendar))
         #expect(BackupPlan.isOverdue(lastBackup: try date(2026, 11, 19, hour: 23), now: now, calendar: calendar))
     }
+
+    @Test("A change that never reached the backup, or a failed backup, is retried without waiting a day")
+    func retries() throws {
+        let now = try date(2026, 12, 22)
+        let recent = now.addingTimeInterval(-60)
+        #expect(!BackupPlan.shouldCatchUp(lastBackup: recent, pending: false, failed: false, now: now))
+        #expect(BackupPlan.shouldCatchUp(lastBackup: recent, pending: true, failed: false, now: now))
+        #expect(BackupPlan.shouldCatchUp(lastBackup: recent, pending: false, failed: true, now: now))
+        #expect(BackupPlan.shouldCatchUp(lastBackup: now.addingTimeInterval(-86_400), pending: false, failed: false, now: now))
+    }
+
+    @Test("Folder names from Apple's file system are shown the way Files shows them")
+    func locationNames() {
+        #expect(BackupPlan.locationName("com~apple~CloudDocs") == "iCloud Drive")
+        #expect(BackupPlan.locationName("File Provider Storage") == "On My iPhone")
+        #expect(BackupPlan.locationName("com~apple~CloudDocs › Subvelle Backup.json") == "iCloud Drive › Subvelle Backup.json")
+        #expect(BackupPlan.locationName("Subvelle") == "Subvelle")
+    }
 }

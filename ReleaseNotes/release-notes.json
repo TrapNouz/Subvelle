@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "1.3.7",
+      "date": "2026-12-22",
+      "items": [
+        { "symbol": "externaldrive.badge.checkmark", "title": "Automatic backup fixed", "detail": "On iPhone, a backup saved to one file now stays up to date after every change. If a location can’t be used, Subvelle tells you right away." },
+        { "symbol": "clock.arrow.circlepath", "title": "No missed changes", "detail": "A change made just before you close the app is backed up too, and a failed backup is retried the next time you open it." },
+        { "symbol": "lock.shield", "title": "Good backups stay safe", "detail": "If your data can’t be read, Subvelle never replaces your last good backup with an empty one." },
+        { "symbol": "bell.badge", "title": "Reminders on Android", "detail": "Opening the app no longer skips a renewal reminder that was running late that day." }
+      ]
+    },
+    {
       "version": "1.3.6",
       "date": "2026-11-30",
       "items": [
