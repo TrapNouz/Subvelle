@@ -120,7 +120,7 @@ class CoreTest {
     }
 
     @Test fun presetsMatchIos() {
-        assertEquals(192, ServicePreset.all.size)
+        assertEquals(332, ServicePreset.all.size)
         assertEquals(ServicePreset.all.size, ServicePreset.all.map { it.name }.toSet().size)
         val missing = ServicePreset.all.filter { app.subspace.ui.BrandCatalog.brand(it.name) == null }.map { it.name }
         assertTrue("No brand for $missing", missing.isEmpty())

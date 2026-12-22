@@ -5,11 +5,11 @@ import Testing
     @Test("Every preset has a logo or a brand colour, and names are unique")
     func everyPresetHasABrand() {
         let names = ServicePreset.all.map(\.name)
-        #expect(names.count == 192)
+        #expect(names.count == 332)
         #expect(Set(names).count == names.count)
         let missing = names.filter { BrandCatalog.brand(for: $0) == nil }
         #expect(missing.isEmpty, "No brand for: \(missing)")
-        #expect(ServicePreset.all.filter { BrandCatalog.brand(for: $0.name)?.logo != nil }.count >= 120)
+        #expect(ServicePreset.all.filter { BrandCatalog.brand(for: $0.name)?.logo != nil }.count >= 240)
     }
 
     @Test("Names match exactly, by brand, by prefix, and without accents")
@@ -29,6 +29,12 @@ import Testing
         #expect(BrandCatalog.brand(for: "Calmer Yoga") == nil)
         #expect(BrandCatalog.brand(for: "YouTube Premium Family")?.logo == "brand-youtube")
         #expect(BrandCatalog.brand(for: "  Netflix   Standard ")?.logo == "brand-netflix")
+        #expect(BrandCatalog.brand(for: "Chess.com Diamond")?.logo == "brand-chessdotcom")
+        #expect(BrandCatalog.brand(for: "Proton Mail Plus")?.logo == "brand-protonmail")
+        #expect(BrandCatalog.brand(for: "AT&T Wireless")?.logo == "brand-atandt")
+        #expect(BrandCatalog.brand(for: "Uber Eats")?.logo == "brand-ubereats")
+        // Everyday words that start with a brand's letters are not that brand.
+        for name in ["Tubing rental", "Ringette club", "Keepers fund", "Mirror gym", "Boxing class", "Entertainment"] { #expect(BrandCatalog.brand(for: name) == nil) }
         #expect(BrandCatalog.brand(for: "My subscription") == nil)
         #expect(BrandCatalog.brand(for: "") == nil)
     }

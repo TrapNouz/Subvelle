@@ -37,7 +37,7 @@ def skeleton():
             "localizedDescription": (
                 "Subvelle tracks your subscriptions privately, on your iPhone. No account, ads, tracking or bank access.\n\n"
                 "• Folder home screen: Overview, Subscriptions, Analytics and Settings pop out over a blurred background\n"
-                "• 192 services with their logos, or add your own\n"
+                "• 332 services with their logos, or add your own\n"
                 "• Normalized monthly, yearly and weekly costs in any currency\n"
                 "• Charts, a payment calendar and renewal reminders\n"
                 "• JSON backups, automatic iCloud Drive backup, and import from Files\n"

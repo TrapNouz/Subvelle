@@ -83,7 +83,7 @@ jobs:
           SOURCE_RUN: ${{ inputs.run_id }}
         run: |
           cat > release-notes.md <<EOF_NOTES
-          Subvelle: a private, local-first subscription tracker. Overview and normalized costs, 147 service presets, flexible schedules, analytics and a payment calendar, multi-currency totals, renewal reminders, and JSON backups with automatic backup to a folder you choose.
+          Subvelle: a private, local-first subscription tracker. Overview and normalized costs, 332 service presets, flexible schedules, analytics and a payment calendar, multi-currency totals, renewal reminders, and JSON backups with automatic backup to a folder you choose.
 
           Downloads (pick the file for your phone):
           - iPhone (iOS 26+): Subvelle-<version>-<build>.ipa. Import it into SideStore, which signs and installs it.
