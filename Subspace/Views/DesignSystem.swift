@@ -214,7 +214,8 @@ struct SubscriptionRow: View {
     }
     private var title: some View { Text(record.name).font(.body.weight(.semibold)).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true) }
     private var period: some View { Text(subtitle ?? record.interval.label).font(.caption).foregroundStyle(Color.secondary) }
-    private var amountText: some View { Text(amount ?? price).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(Color.primary) }
+    private var amountText: some View { Text(amount ?? price).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(Color.primary)
+        .lineLimit(1).minimumScaleFactor(0.5) }
     @ViewBuilder private func footnote(_ detail: String?) -> some View {
         if let status {
             Text(status).font(.caption2.weight(.medium)).foregroundStyle(Color.secondary)

@@ -107,7 +107,8 @@ struct SettingsRow: View {
             }
         }
     }
-    private var value: some View { Text(detail).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7) }
+    private var value: some View { Text(detail).foregroundStyle(.secondary)
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.7) }
 }
 
 /// Settings › Customization: light or dark, the colour theme, and folders or classic tabs.

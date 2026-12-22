@@ -146,7 +146,13 @@ import SubspaceCore
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(element("showWhatsNew").value as? String, "0", "The setting must turn off")
         element("whatsNewLog").tap()
-        XCTAssertTrue(app.staticTexts["Choose where to save backups"].waitForExistence(timeout: 10), "The log lists past releases")
+        let log = element("whatsNew")
+        XCTAssertTrue(log.waitForExistence(timeout: 10), "The log must open from Settings")
+        // Rows are created as they scroll into view, and every release adds more above this one.
+        let past = app.staticTexts["Choose where to save backups"]
+        for _ in 0..<15 where !past.exists { log.swipeUp() }
+        XCTAssertTrue(past.exists, "The log lists past releases")
+        capture("WhatsNew-Log")
     }
     func testCustomizationThemeAndClassicTabs() throws {
         try launch(populated: true)

@@ -182,9 +182,11 @@ struct AnalyticsView: View {
                             currencyBreakdown
                         }
                         Surface {
-                            DisclosureGroup("How these figures work", isExpanded: $explanation) {
+                            DisclosureGroup(isExpanded: $explanation) {
                                 Text("Bars show scheduled charges. The dashed line shows today’s normalized monthly average. Past payments are estimates reconstructed from current schedules, using cached exchange rates. Editing or archiving a plan recalculates these estimates.")
                                     .font(.caption).foregroundStyle(.secondary).padding(.top, 10)
+                            } label: {
+                                Text("How these figures work").multilineTextAlignment(.leading)
                             }.animation(reduceMotion ? nil : .smooth(duration: 0.25), value: explanation)
                         }
                     }
