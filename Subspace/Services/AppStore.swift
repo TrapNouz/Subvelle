@@ -61,10 +61,10 @@ import SubspaceCore
         theme = AccentTheme(rawValue: defaults.string(forKey: "accentTheme") ?? "") ?? .violet
         layout = AppLayout(rawValue: defaults.string(forKey: "layout") ?? "") ?? .folders
         showWhatsNew = defaults.object(forKey: "showWhatsNew") as? Bool ?? true
+        // Versions before 1.3.8 did not record this, and may have missed changes: back up once.
+        backupPending = defaults.object(forKey: "backupPending") as? Bool ?? (defaults.data(forKey: "backupBookmark") != nil)
         ThemeState.shared.theme = theme
         backupFolderName = defaults.data(forKey: "backupBookmark") == nil ? nil : defaults.string(forKey: "backupFolderName").map(BackupPlan.locationName)
-        // Versions before 1.3.7 did not record this, and may have missed changes: back up once.
-        backupPending = defaults.object(forKey: "backupPending") as? Bool ?? (defaults.data(forKey: "backupBookmark") != nil)
         lastBackup = defaults.object(forKey: "lastBackup") as? Date
         backupIsFile = defaults.bool(forKey: "backupIsFile")
         if let cache = defaults.data(forKey: "exchangeRates") {
