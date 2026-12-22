@@ -1,5 +1,6 @@
 package app.subspace.ui
 
+import androidx.compose.material3.IconButton
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -125,37 +126,36 @@ fun SettingsScreen(state: UiState, model: AppModel) {
     val current = page
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("settingsScroll"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (current == null) {
-            FormSection("Summary") {
+            FormSection("Summary", divided = true) {
                 SettingRow("Active subscriptions", state.summary.activeCount.toString())
                 SettingRow("Monthly average", app.subspace.core.Money.format(state.summary.monthly, state.currency))
             }
-            FormSection("Personalize") {
-                PageRow(SettingsPage.CUSTOMIZATION, "${AccentTheme.of(state.theme).label} · ${if (state.layout == "tabs") "Tabs" else "Folders"}") { page = it }
+            FormSection("Personalize", divided = true) {
+                PageRow(SettingsPage.CUSTOMIZATION, AccentTheme.of(state.theme).label) { page = it }
             }
-            FormSection("Money") {
+            FormSection("Money", divided = true) {
                 PageRow(SettingsPage.CURRENCY, state.currency) { page = it }
                 PageRow(SettingsPage.NOTIFICATIONS, if (state.remindersEnabled) "On" else "Off") { page = it }
             }
-            FormSection("Your data") {
+            FormSection("Your data", divided = true) {
                 PageRow(SettingsPage.BACKUP, if (state.backupFolderName == null) "Manual" else "Automatic") { page = it }
             }
-            FormSection("About") {
+            FormSection("About", divided = true) {
                 PageRow(SettingsPage.ABOUT, BuildConfig.VERSION_NAME) { page = it }
                 PageRow(SettingsPage.PRIVACY, "On this phone") { privacy = true }
             }
             Text("Built for a clearer financial orbit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).testTag("settingsBottom"))
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = goBack, modifier = Modifier.testTag("settingsBack")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Spacer(Modifier.size(6.dp)); Text(if (current == SettingsPage.WHATS_NEW) "About" else "Settings")
+                IconButton(onClick = goBack, modifier = Modifier.testTag("settingsBack")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (current == SettingsPage.WHATS_NEW) "Back to About & updates" else "Back to Settings", tint = MaterialTheme.colorScheme.primary)
                 }
-                Spacer(Modifier.weight(1f))
-                Text(current.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+                Text(current.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() })
             }
             when (current) {
                 SettingsPage.CUSTOMIZATION -> CustomizationPage(state, model)
                 SettingsPage.CURRENCY -> {
-                FormSection("Currency & exchange rates", "Cached for offline use. Missing currency pairs are excluded from totals and flagged.") {
+                FormSection("Currency & exchange rates", "Cached for offline use. Missing currency pairs are excluded from totals and flagged.", divided = true) {
                     SettingRow("Reporting currency", "${state.currency} · ${Currencies.name(state.currency)}") { currencyPicker = true }
                     SettingRow("Rates updated", if (state.rates.hasRates) Instant.ofEpochMilli(state.rates.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate().format(MediumDate) else "No cached rates yet")
                     if (state.rates.isStale() && state.rates.hasRates) Text("Rates may be out of date", style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
@@ -166,7 +166,7 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                 }
                 }
                 SettingsPage.NOTIFICATIONS -> {
-                FormSection("Notifications", "Checked every day around 9 AM local time. Defaults apply to new plans.") {
+                FormSection("Notifications", "Checked every day around 9 AM local time. Defaults apply to new plans.", divided = true) {
                     SwitchRow("Renewal reminders", state.remindersEnabled, Modifier.testTag("renewalReminders")) { enabled ->
                         if (enabled && Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else model.setReminders(enabled)
                     }
@@ -178,13 +178,13 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                 }
                 }
                 SettingsPage.BACKUP -> {
-                FormSection("Backup & restore", "JSON backups include all plans and work with Subvelle on iPhone too. Import replaces matching IDs and keeps other plans. Export a recovery copy first.") {
+                FormSection("Backup & restore", "JSON backups include all plans and work with Subvelle on iPhone too. Import replaces matching IDs and keeps other plans. Export a recovery copy first.", divided = true) {
                     SettingRow("Export backup", icon = Icons.Rounded.Upload) { exporter.launch("Subvelle-${LocalDate.now()}.json") }
                     SettingRow("Import backup", icon = Icons.Rounded.Download) { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
                     result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 FormSection("Automatic backup",
-                    "Choose a folder, for example Documents/Subvelle or a folder in a cloud storage app that appears in the picker. After every change, Subvelle saves “${BackupPlan.LATEST_FILE_NAME}” there and keeps ${BackupPlan.SNAPSHOTS_KEPT} daily copies. To restore, use Import backup. Your subscriptions are also included in Android’s own device backup when it is turned on.") {
+                    "Choose a folder, for example Documents/Subvelle or a folder in a cloud storage app that appears in the picker. After every change, Subvelle saves “${BackupPlan.LATEST_FILE_NAME}” there and keeps ${BackupPlan.SNAPSHOTS_KEPT} daily copies. To restore, use Import backup. Your subscriptions are also included in Android’s own device backup when it is turned on.", divided = true) {
                     val folder = state.backupFolderName
                     if (folder == null) {
                         SettingRow("Choose backup folder", icon = Icons.Rounded.CreateNewFolder) { folderPicker.launch(null) }
@@ -205,7 +205,7 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                     }
                 }
                 SettingsPage.ABOUT -> {
-                FormSection("About & updates", "Checks GitHub’s public list of releases only when you tap. Nothing about you or your subscriptions is sent.") {
+                FormSection("About & updates", "Checks GitHub’s public list of releases only when you tap. Nothing about you or your subscriptions is sent.", divided = true) {
                     SettingRow("Installed version", BuildConfig.VERSION_NAME)
                     SettingRow("Subvelle on GitHub", icon = Icons.Rounded.Code) {
                         context.startActivity(Intent(Intent.ACTION_VIEW, app.subspace.data.UpdateService.REPOSITORY.toUri()))
@@ -228,11 +228,11 @@ fun SettingsScreen(state: UiState, model: AppModel) {
                         null -> Unit
                     }
                 }
-                    FormSection("Update log", "After an update, Subvelle shows what changed the first time you open it.") {
+                    FormSection("Update log", "After an update, Subvelle shows what changed the first time you open it.", divided = true) {
                         SettingRow("What’s new", icon = Icons.Rounded.AutoAwesome) { page = SettingsPage.WHATS_NEW }
                         SwitchRow("Show what’s new after updates", state.showWhatsNew, Modifier.testTag("showWhatsNew"), model::setShowWhatsNew)
                     }
-                    FormSection("About Subvelle") {
+                    FormSection("About Subvelle", divided = true) {
                         SettingRow("On-device storage · No accounts, ads, or tracking")
                         SettingRow("Data & privacy details") { privacy = true }
                     }
@@ -276,7 +276,7 @@ fun SettingsScreen(state: UiState, model: AppModel) {
 
 enum class SettingsPage(val title: String, val icon: ImageVector, val tint: Color) {
     CUSTOMIZATION("Customization", Icons.Rounded.Palette, Color(0xFFE0457B)),
-    CURRENCY("Currency & exchange rates", Icons.Rounded.CurrencyExchange, Color(0xFF2E9E57)),
+    CURRENCY("Currency & rates", Icons.Rounded.CurrencyExchange, Color(0xFF2E9E57)),
     NOTIFICATIONS("Notifications", Icons.Rounded.NotificationsActive, Color(0xFFE0453A)),
     BACKUP("Backup & restore", Icons.Rounded.Backup, Color(0xFF2F7CE0)),
     ABOUT("About & updates", Icons.Rounded.Info, Color(0xFF7A7A85)),
@@ -294,7 +294,7 @@ private fun PageRow(page: SettingsPage, value: String, onOpen: (SettingsPage) ->
         }
         Text(page.title, modifier = Modifier.weight(1f))
         Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
     }
 }
 
@@ -330,7 +330,7 @@ private fun CustomizationPage(state: UiState, model: AppModel) {
             }
         }
     }
-    FormSection("Navigation", "Folders: the home screen with four folders that pop out. Tabs: the classic navigation bar at the bottom of the screen.") {
+    FormSection("Navigation", "Folders: the home screen with four folders that pop out. Tabs: the classic navigation bar at the bottom of the screen.", divided = true) {
         listOf("folders" to "Folders", "tabs" to "Tabs").forEach { (key, label) ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .selectable(selected = state.layout == key, role = Role.RadioButton) { model.setLayout(key) }

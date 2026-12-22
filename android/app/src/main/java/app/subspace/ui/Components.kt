@@ -1,5 +1,19 @@
 package app.subspace.ui
 
+import java.time.temporal.ChronoUnit
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
@@ -85,14 +99,37 @@ val Category.symbol: String get() = when (this) {
 }
 fun iconFor(symbol: String): ImageVector = symbolMap[symbol] ?: Icons.Rounded.CreditCard
 
+/** The shared card look: a filled rounded shape with a hairline edge. Clips its content. */
+@Composable
+fun Modifier.surface(radius: Dp = 22.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.hairline, shape)
+}
+
+/** Shrinks slightly while pressed, like a home-screen icon. */
+@Composable
+fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "press")
+    return graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+@Composable
+fun RowDivider(inset: Dp = 0.dp) = HorizontalDivider(Modifier.padding(start = inset), color = MaterialTheme.colorScheme.divider)
+
 @Composable
 fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        modifier.fillMaxWidth().surface()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
     )
 }
+
+/** A card holding a list of rows: tighter than [Card], because each row has its own padding. */
+@Composable
+fun RowCard(content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().surface().padding(horizontal = 16.dp, vertical = 6.dp), content = content)
 
 @Composable
 fun SectionTitle(title: String, subtitle: String? = null) {
@@ -119,8 +156,8 @@ fun BrandIcon(name: String, symbol: String = "creditcard.fill", size: Int = 44) 
         val foreground = if (brand.prefersDarkForeground) Color.Black else Color.White
         Box(
             Modifier.size(size.dp).clip(shape).background(Color(brand.argb))
-                // Near-black brand tiles get a hairline so they stay visible on the dark background.
-                .then(if (brand.luminance < 0.03) Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), shape) else Modifier)
+                // A neutral edge on every tile; near-black ones get a stronger one to stay visible on dark.
+                .border(1.dp, if (brand.luminance < 0.03) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
                 .clearAndSetSemantics { },
             contentAlignment = Alignment.Center,
         ) {
@@ -136,52 +173,75 @@ fun BrandIcon(name: String, symbol: String = "creditcard.fill", size: Int = 44) 
             Modifier.size(size.dp).clip(shape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)).clearAndSetSemantics { },
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(iconFor(symbol), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.42).dp))
-                if (initials.isNotEmpty() && size >= 36) Text(initials, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            }
+            Icon(iconFor(symbol), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.52).dp))
         }
     }
 }
 
+/** "Tomorrow" or "In 5 days" while a renewal is close, then the date (with the year once it is ambiguous). */
+fun renewalText(date: LocalDate, today: LocalDate = LocalDate.now()): String {
+    val days = ChronoUnit.DAYS.between(today, date)
+    return when {
+        days in 0..7 -> countdown(date)
+        days in 8..330 -> date.format(DateTimeFormatter.ofPattern("MMM d"))
+        else -> date.format(MediumDate)
+    }
+}
+
+/**
+ * One subscription: its logo and name with the billing period, and the price with the next renewal.
+ * [trailing] replaces the renewal text; [amount] replaces the price.
+ */
 @Composable
-fun SubscriptionRow(record: SubscriptionRecord, date: LocalDate?, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun SubscriptionRow(record: SubscriptionRecord, date: LocalDate?, modifier: Modifier = Modifier, amount: String? = null, subtitle: String? = null, trailing: String? = null, onClick: (() -> Unit)? = null) {
     val price = remember(record.amount, record.currency) { Money.format(record.amount, record.currency) }
+    val inactive = record.archived || record.status != SubscriptionStatus.ACTIVE
+    val status = if (record.archived) "Archived" else record.status.label
     val description = buildString {
         append(record.name); append(", "); append(price); append(", "); append(record.interval.label)
+        if (amount != null) append(", $amount"); if (trailing != null) append(" $trailing")
         if (date != null) append(", renews ${date.format(MediumDate)}")
-        if (record.archived) append(", archived") else if (record.status != SubscriptionStatus.ACTIVE) append(", ${record.status.label}")
+        if (inactive) append(", $status")
     }
     Row(
         modifier.fillMaxWidth().then(if (onClick != null) Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 7.dp).semantics(mergeDescendants = true) { contentDescription = description },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        ServiceIcon(record)
+        Box(Modifier.alpha(if (inactive) 0.55f else 1f)) { ServiceIcon(record) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(record.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Text(price, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            }
-            Text("${record.interval.label} · ${record.currency}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (date != null) Text("Renews ${date.format(MediumDate)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (record.archived || record.status != SubscriptionStatus.ACTIVE) {
-                Text(if (record.archived) "Archived" else record.status.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(record.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle ?: record.interval.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(amount ?: price, style = MaterialTheme.typography.bodyLarge.tabular, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            val detail = trailing ?: date?.let { renewalText(it) }
+            if (inactive) StatusPill(status)
+            else if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
+}
+
+/** Digits of equal width, so amounts line up and do not shift when they change. */
+val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
+
+@Composable
+fun StatusPill(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 @Composable
 fun Notice(text: String, icon: ImageVector, onClick: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ChartColors.warning.copy(alpha = 0.10f))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).background(ChartColors.warning.copy(alpha = 0.08f))
+            .border(1.dp, ChartColors.warning.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = ChartColors.warning, modifier = Modifier.size(18.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = ChartColors.warning)
+        Icon(icon, null, tint = ChartColors.warning, modifier = Modifier.size(20.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -208,7 +268,9 @@ fun BackupNotice(state: UiState, openSettings: () -> Unit) {
 @Composable
 fun EmptyState(title: String, message: String, onAdd: () -> Unit) {
     Card {
-        Icon(Icons.Rounded.GridView, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.GridView, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        }
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onAdd) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Add subscription") }

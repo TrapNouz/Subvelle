@@ -1,5 +1,7 @@
 package app.subspace.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -133,7 +134,7 @@ fun SpendingChart(state: UiState, compact: Boolean = false) {
         }
         val shown = selected?.let { buckets.getOrNull(it) }
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(Money.format(shown?.total ?: total, state.currency), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(Money.format(shown?.total ?: total, state.currency), style = MaterialTheme.typography.headlineSmall.tabular, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(shown?.longLabel ?: "Scheduled · ${state.currency}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         BarChart(buckets, average, selected, onSelect = { selected = if (selected == it) null else it }, modifier = Modifier.fillMaxWidth().height(if (compact) 140.dp else 210.dp).testTag("spendingChart"))
@@ -205,28 +206,30 @@ fun AnalyticsScreen(state: UiState, actions: Actions) {
     val currencies = remember(active, state.rates, state.currency) {
         active.map { it.currency }.toSortedSet().map { code -> Breakdown(code, active.filter { it.currency == code }.fold(BigDecimal.ZERO) { s, r -> s.add(annual(r)) }) }.filter { it.amount.signum() > 0 }
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("analyticsList"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val width = Modifier.widthIn(max = 700.dp).fillMaxWidth()
+    LazyColumn(Modifier.fillMaxSize().testTag("analyticsList"), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Space above each block instead of between all items, so the service rows can touch.
+        val rowWidth = Modifier.widthIn(max = 700.dp).fillMaxWidth()
+        val width = rowWidth.padding(bottom = 18.dp)
         if (state.visible.isEmpty()) {
             item { Column(width) { EmptyState("See the bigger picture", "Add a subscription to see scheduled payments, average costs, and where your money goes.", actions::add) } }
         } else {
-            item(key = "rates") { Column(width) { RateNotice(state) } }
-            item(key = "chart") { Column(width) { Card { SpendingChart(state) } } }
+            item(key = "chart") { Column(width, verticalArrangement = Arrangement.spacedBy(18.dp)) { RateNotice(state); Card { SpendingChart(state) } } }
             if (active.isEmpty()) {
                 item { Column(width) { Card { Text("No active commitments. Paused and canceled records are excluded.", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
             } else {
                 item(key = "catTitle") { Column(width) { SectionTitle("Where it goes", "Normalized annual cost by category") } }
                 item(key = "cat") { Column(width) { Card { if (categories.isEmpty()) Text("Refresh exchange rates to show this breakdown.") else DonutChart(categories, state.currency) } } }
                 item(key = "svcTitle") { Column(width) { SectionTitle("By subscription", "Normalized annual cost · ${state.currency}") } }
+                // Bars are relative to the most expensive service.
                 val top = ranked.firstOrNull()?.second?.toDouble()?.takeIf { it > 0 } ?: 1.0
                 if (ranked.isEmpty()) item(key = "svcEmpty") { Column(width) { Card { Text("No converted amounts available.", color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
                 // One lazy item per service, so only visible rows are composed (lists can be long).
-                items(ranked, key = { "svc-" + it.first.id }, contentType = { "service" }) { (record, amount) ->
-                    Column(width.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable { actions.open(record) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row { Text(record.name, modifier = Modifier.weight(1f)); Text(Money.format(amount, state.currency), fontWeight = FontWeight.SemiBold) }
-                        LinearProgressIndicator(progress = { (amount.toDouble() / top).toFloat() }, modifier = Modifier.fillMaxWidth(), color = ChartColors.forecast, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
-                    }
+                itemsIndexed(ranked, key = { _, it -> "svc-" + it.first.id }, contentType = { _, _ -> "service" }) { index, (record, amount) ->
+                    val last = index == ranked.lastIndex
+                    ServiceBar(record, Money.format(amount, state.currency), (amount.toDouble() / top).toFloat(),
+                        // One card made of rows: only the first and last have rounded outer corners.
+                        (if (last) width else rowWidth).clip(RoundedCornerShape(if (index == 0) 22.dp else 0.dp, if (index == 0) 22.dp else 0.dp, if (last) 22.dp else 0.dp, if (last) 22.dp else 0.dp)),
+                        divider = index > 0) { actions.open(record) }
                 }
                 item(key = "curTitle") { Column(width) { SectionTitle("Across currencies", "Converted annual costs by original billing currency") } }
                 item(key = "cur") {
@@ -234,7 +237,7 @@ fun AnalyticsScreen(state: UiState, actions: Actions) {
                         Card {
                             val sum = currencies.sumOf { it.amount.toDouble() }.takeIf { it > 0 } ?: 1.0
                             currencies.forEach { item ->
-                                Row { Text(item.name, modifier = Modifier.weight(1f)); Text(Money.format(item.amount, state.currency), fontWeight = FontWeight.SemiBold) }
+                                Row { Text(item.name, modifier = Modifier.weight(1f)); Text(Money.format(item.amount, state.currency), style = MaterialTheme.typography.bodyLarge.tabular, fontWeight = FontWeight.SemiBold) }
                                 LinearProgressIndicator(progress = { (item.amount.toDouble() / sum).toFloat() }, modifier = Modifier.fillMaxWidth(), color = ChartColors.past, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
                             }
                             if (currencies.isEmpty()) Text("Exchange rates are needed for this breakdown.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,6 +258,23 @@ fun AnalyticsScreen(state: UiState, actions: Actions) {
         item(key = "calendar") {
             FilledTonalButton(onClick = actions::calendar, modifier = Modifier.testTag("analyticsBottom")) {
                 Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.size(8.dp)); Text("Payment calendar")
+            }
+        }
+    }
+}
+
+/** A service's share of the total: logo, name, yearly cost and a bar. */
+@Composable
+private fun ServiceBar(record: SubscriptionRecord, amount: String, share: Float, modifier: Modifier, divider: Boolean, onClick: () -> Unit) {
+    Column(modifier.background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick)) {
+        if (divider) RowDivider(62.dp)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ServiceIcon(record, size = 34)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(record.name, modifier = Modifier.weight(1f)); Text(amount, style = MaterialTheme.typography.bodyLarge.tabular, fontWeight = FontWeight.SemiBold)
+                }
+                LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth().height(5.dp), color = ChartColors.forecast, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {})
             }
         }
     }
@@ -287,16 +307,16 @@ private fun DonutChart(items: List<Breakdown>, currency: String) {
                     start += sweep
                 }
             }
-            selected?.let { items.getOrNull(it) }?.let {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(it.name, style = MaterialTheme.typography.labelMedium); Text(Money.format(it.amount, currency), fontWeight = FontWeight.Bold)
-                }
+            val item = selected?.let { items.getOrNull(it) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(item?.name ?: "Per year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Money.format(item?.amount ?: items.fold(BigDecimal.ZERO) { s, i -> s.add(i.amount) }, currency), style = MaterialTheme.typography.titleMedium.tabular, fontWeight = FontWeight.Bold)
             }
         }
         items.forEachIndexed { index, item ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(9.dp).clip(CircleShape).background(palette[index % palette.size]))
-                Text(item.name, modifier = Modifier.weight(1f)); Text(Money.format(item.amount, currency), fontWeight = FontWeight.SemiBold)
+                Text(item.name, modifier = Modifier.weight(1f)); Text(Money.format(item.amount, currency), style = MaterialTheme.typography.bodyLarge.tabular, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -328,8 +348,8 @@ fun PaymentCalendar(state: UiState, actions: Actions) {
                     Text(if (annual) "${month.year}" else "${month.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${month.year}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                     IconButton(onClick = { cursor = (if (annual) month.plusYears(1) else month.plusMonths(1)).toString() }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next period") }
                 }
+                RateNotice(state)
             }
-            item { RateNotice(state) }
             if (annual) {
                 val byMonth = payments.groupBy { it.date.monthValue }
                 item {
@@ -352,7 +372,12 @@ fun PaymentCalendar(state: UiState, actions: Actions) {
                 item { SectionTitle(selected.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d")), "${dayPayments.size} scheduled payments · ${Money.format(state.total(dayPayments), state.currency)}") }
                 item {
                     if (dayPayments.isEmpty()) Text("A quiet day. No subscription payments are scheduled.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else Card { dayPayments.forEach { SubscriptionRow(it.subscription, it.date, onClick = { actions.open(it.subscription) }) } }
+                    else RowCard {
+                        dayPayments.forEachIndexed { index, it ->
+                            if (index > 0) RowDivider(56.dp)
+                            SubscriptionRow(it.subscription, it.date, onClick = { actions.open(it.subscription) })
+                        }
+                    }
                 }
             }
             item { Text("Calendar amounts are scheduled estimates, not confirmed bank transactions. Past dates are reconstructed from your current schedules.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -365,6 +390,7 @@ private fun MonthGrid(month: YearMonth, paymentDays: Set<Int>, selected: LocalDa
     val firstDayOfWeek = java.time.temporal.WeekFields.of(Locale.getDefault()).firstDayOfWeek
     val offset = (month.atDay(1).dayOfWeek.value - firstDayOfWeek.value + 7) % 7
     val cells = offset + month.lengthOfMonth()
+    val today = LocalDate.now()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row { (0 until 7).forEach { i -> Text(firstDayOfWeek.plus(i.toLong()).getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         (0 until (cells + 6) / 7).forEach { week ->
@@ -377,6 +403,7 @@ private fun MonthGrid(month: YearMonth, paymentDays: Set<Int>, selected: LocalDa
                         val isSelected = date == selected
                         Column(
                             Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                .then(if (date == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(12.dp)) else Modifier)
                                 .clickable { onSelect(date) }.semantics { contentDescription = "${date.format(MediumDate)}${if (day in paymentDays) ", has payments" else ""}" },
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                         ) {

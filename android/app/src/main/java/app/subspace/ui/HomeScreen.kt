@@ -1,5 +1,10 @@
 package app.subspace.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.LocalIndication
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -51,7 +56,6 @@ import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
@@ -160,9 +164,11 @@ private fun HomeScreen(state: UiState, actions: Actions, onOpen: (Tab) -> Unit, 
                 FilledTonalIconButton(onClick = actions::add, modifier = Modifier.size(48.dp).testTag("addSubscription")) { Icon(Icons.Rounded.Add, "Add subscription") }
             }
         }
-        item(key = "notices") { Column(width, verticalArrangement = Arrangement.spacedBy(10.dp)) { RateNotice(state); BackupNotice(state) { onOpen(Tab.SETTINGS) } } }
         item(key = "folders") {
             Column(width, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // With the folders, not in an item of their own: an empty item would still add a gap.
+                RateNotice(state)
+                BackupNotice(state) { onOpen(Tab.SETTINGS) }
                 Tab.entries.chunked(2).forEach { pair ->
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         pair.forEach { tab ->
@@ -180,7 +186,7 @@ private fun HomeScreen(state: UiState, actions: Actions, onOpen: (Tab) -> Unit, 
                             Text("Next payment", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                             Text(countdown(next.date), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
-                        SubscriptionRow(next.subscription, next.date)
+                        SubscriptionRow(next.subscription, next.date, trailing = next.date.format(MediumDate))
                     }
                 }
             }
@@ -197,11 +203,10 @@ private fun FolderTile(tab: Tab, state: UiState, modifier: Modifier, onClick: ()
         Tab.ANALYTICS -> "Charts and payment calendar"
         Tab.SETTINGS -> if (state.backupFolderName == null) "Currency, reminders and backups" else "Automatic backup on"
     }
-    val shape = RoundedCornerShape(28.dp)
+    val source = remember { MutableInteractionSource() }
     Column(
-        modifier.aspectRatio(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, Color.White.copy(alpha = 0.05f), shape)
-            .clickable(onClickLabel = "Open ${tab.title}", onClick = onClick)
+        modifier.aspectRatio(1f).pressScale(source).surface(28.dp)
+            .clickable(source, LocalIndication.current, onClickLabel = "Open ${tab.title}", onClick = onClick)
             .padding(16.dp)
             .semantics(mergeDescendants = true) { contentDescription = "${tab.title}, $summary" }
             .testTag("folder-${tab.name.lowercase()}"),
@@ -221,7 +226,8 @@ private fun BoxScope.FolderPreview(tab: Tab, state: UiState) {
     when (tab) {
         Tab.OVERVIEW -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Monthly", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(Money.format(state.summary.monthly, state.currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Money.format(state.summary.monthly, state.currency), style = MaterialTheme.typography.headlineSmall.tabular, fontWeight = FontWeight.Bold, maxLines = 1,
+                autoSize = TextAutoSize.StepBased(14.sp, 24.sp, 1.sp))
             Text("${state.summary.activeCount} active", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Tab.SUBSCRIPTIONS -> {
@@ -273,7 +279,7 @@ private fun FolderPanel(tab: Tab, state: UiState, model: AppModel, actions: Acti
                 val s = 1f - drag.value.coerceAtMost(900f) / 9000f
                 scaleX = s; scaleY = s
             }
-            .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.background)
+            .shadow(24.dp, shape).clip(shape).background(MaterialTheme.colorScheme.background).border(1.dp, MaterialTheme.colorScheme.hairline, shape)
             .testTag("folderPanel"),
     ) {
         Box(
@@ -284,10 +290,10 @@ private fun FolderPanel(tab: Tab, state: UiState, model: AppModel, actions: Acti
             ),
             contentAlignment = Alignment.Center,
         ) { Box(Modifier.size(width = 40.dp, height = 5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose, modifier = Modifier.testTag("closeFolder")) { Icon(Icons.Rounded.Close, "Close") }
-            Text(tab.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() }.testTag("folderTitle"))
-            IconButton(onClick = actions::add, modifier = Modifier.testTag("folderAddSubscription")) { Icon(Icons.Rounded.Add, "Add subscription") }
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarButton(Icons.Rounded.Close, "Close", "closeFolder", onClose)
+            Text(tab.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() }.testTag("folderTitle"))
+            BarButton(Icons.Rounded.Add, "Add subscription", "folderAddSubscription", actions::add)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             TabContent(tab, state, model, actions)
@@ -295,6 +301,14 @@ private fun FolderPanel(tab: Tab, state: UiState, model: AppModel, actions: Acti
     }
 }
 
+/** A round button in a folder's top bar: a 40 dp circle with a 48 dp touch area. */
+@Composable
+private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp).padding(4.dp).testTag(tag),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.primary)) {
+        Icon(icon, label, Modifier.size(22.dp))
+    }
+}
 
 /** The screen behind a folder or a tab. */
 @Composable
@@ -311,15 +325,15 @@ fun TabContent(tab: Tab, state: UiState, model: AppModel, actions: Actions) {
 @Composable
 fun ClassicTabs(state: UiState, model: AppModel, actions: Actions, selected: Tab, onSelect: (Tab) -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("classicTabs")) {
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(start = 20.dp, end = 6.dp, top = 8.dp),
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(selected.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() }.testTag("tabTitle"))
-            IconButton(onClick = actions::add, modifier = Modifier.testTag("tabAddSubscription")) { Icon(Icons.Rounded.Add, "Add subscription") }
+            BarButton(Icons.Rounded.Add, "Add subscription", "tabAddSubscription", actions::add)
         }
         Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             TabContent(selected, state, model, actions)
         }
-        NavigationBar {
+        NavigationBar(Modifier.border(1.dp, MaterialTheme.colorScheme.hairline), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Tab.entries.forEach { tab ->
                 NavigationBarItem(
                     selected = tab == selected, onClick = { onSelect(tab) },

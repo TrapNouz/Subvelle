@@ -1,5 +1,14 @@
 package app.subspace.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,8 +55,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -114,25 +121,20 @@ fun SubscriptionsScreen(state: UiState, model: AppModel, actions: Actions) {
     LazyColumn(
         Modifier.fillMaxSize().testTag("subscriptionsList"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "search") {
-            OutlinedTextField(
-                value = query.search, onValueChange = { query = query.copy(search = it) }, singleLine = true,
-                placeholder = { Text("Search services and notes") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.search.isNotEmpty()) IconButton(onClick = { query = query.copy(search = "") }) { Icon(Icons.Rounded.Close, "Clear search") } },
-                shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().testTag("search"),
-            )
+            SearchField(query.search, "Search services and notes", "search") { query = query.copy(search = it) }
         }
         item(key = "filters") { FilterBar(query) { query = it } }
         item(key = "count") {
-            Text("${rows.size} subscriptions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+            Text(if (rows.size == 1) "1 subscription" else "${rows.size} subscriptions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
         }
         items(rows, key = { it.id }, contentType = { "row" }) { record ->
             var menu by remember { mutableStateOf(false) }
             Box(Modifier.animateItem()) {
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    Modifier.fillMaxWidth().surface(18.dp)
                         .combinedClickable(onClick = { actions.open(record) }, onLongClick = { menu = true }, onLongClickLabel = "More actions")
                         .padding(horizontal = 14.dp, vertical = 4.dp).testTag("row-${record.name}"),
                 ) { SubscriptionRow(record, nextDates[record.id]) }
@@ -164,7 +166,7 @@ fun SubscriptionsScreen(state: UiState, model: AppModel, actions: Actions) {
 private fun FilterBar(query: SubscriptionListQuery, onChange: (SubscriptionListQuery) -> Unit) {
     var filterMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             FilterChip(selected = query.category != null || query.scope != SubscriptionScope.ALL, onClick = { filterMenu = true },
                 label = { Text(query.category?.label ?: query.scope.label) }, leadingIcon = { Icon(Icons.Rounded.FilterList, null, Modifier.size(18.dp)) })
@@ -188,6 +190,18 @@ private fun FilterBar(query: SubscriptionListQuery, onChange: (SubscriptionListQ
             }
         }
     }
+}
+
+/** A filled, rounded search field with a clear button. */
+@Composable
+fun SearchField(value: String, placeholder: String, tag: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(
+        value = value, onValueChange = onChange, singleLine = true, placeholder = { Text(placeholder) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Clear search") } },
+        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = colors.surfaceContainer, focusedContainerColor = colors.surfaceContainer, unfocusedBorderColor = colors.hairline),
+        shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth().testTag(tag),
+    )
 }
 
 // ---------------------------------------------------------------- full-screen dialog scaffold
@@ -222,15 +236,20 @@ fun PresetPicker(state: UiState, onDismiss: () -> Unit, onPick: (SubscriptionRec
         category = preset?.category ?: Category.OTHER, reminderDays = state.defaultReminder,
     ))
     FullScreen("Find your service", onDismiss) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(key = "search") {
-                OutlinedTextField(search, { search = it }, singleLine = true, placeholder = { Text("Netflix, ChatGPT, Spotify…") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().testTag("presetSearch"))
+                SearchField(search, "Netflix, ChatGPT, Spotify…", "presetSearch") { search = it }
             }
             item(key = "custom") {
-                ListItem(headlineContent = { Text("Create custom subscription", fontWeight = FontWeight.SemiBold) }, leadingContent = { Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { create(null) }.testTag("createCustom"))
+                Row(Modifier.fillMaxWidth().surface(18.dp).clickable { create(null) }.padding(14.dp).testTag("createCustom"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Create custom subscription", fontWeight = FontWeight.SemiBold)
+                        Text("For anything not listed below", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             item(key = "categories") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,16 +257,16 @@ fun PresetPicker(state: UiState, onDismiss: () -> Unit, onPick: (SubscriptionRec
                     items(Category.entries, key = { it.name }) { c -> FilterChip(category == c, { category = if (category == c) null else c }, { Text(c.label) }) }
                 }
             }
-            item(key = "count") { Text("${presets.size} services", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "count") { Text(if (presets.size == 1) "1 service" else "${presets.size} services", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp)) }
             items(presets, key = { it.name }, contentType = { "preset" }) { preset ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { create(preset) }.padding(vertical = 6.dp, horizontal = 4.dp).testTag("preset-${preset.name}"),
+                Row(Modifier.fillMaxWidth().surface(18.dp).clickable { create(preset) }.padding(horizontal = 14.dp, vertical = 10.dp).testTag("preset-${preset.name}"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     BrandIcon(preset.name, preset.category.symbol)
                     Column(Modifier.weight(1f)) {
-                        Text(preset.name)
+                        Text(preset.name, fontWeight = FontWeight.SemiBold)
                         Text(preset.category.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
             if (presets.isEmpty()) item { Text("No results for “$search”.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
@@ -327,7 +346,7 @@ fun SubscriptionEditor(initial: SubscriptionRecord, isNew: Boolean, state: UiSta
                     ChoiceRow("Unit", customUnit.label.replaceFirstChar { it.uppercase() }, BillingUnit.entries.map { it.label.replaceFirstChar { c -> c.uppercase() } }) { customUnit = BillingUnit.entries[it] }
                 }
             }
-            FormSection("Schedule", "Use a known payment date as the renewal anchor. Past and future dates are calculated from this anchor, starting on your start date. For a trial, set the renewal anchor to the first paid charge. Month-end dates are clamped without shifting later renewals.") {
+            FormSection("Schedule", "Use a known payment date as the renewal anchor. Past and future dates are calculated from this anchor, starting on your start date. For a trial, set the renewal anchor to the first paid charge. Month-end dates are clamped without shifting later renewals.", divided = true) {
                 DateRow("Started", record.startDate.day()) { record = record.copy(startDate = record.startDate.withDay(it)) }
                 DateRow("Renewal anchor", record.nextRenewal.day()) { record = record.copy(nextRenewal = record.nextRenewal.withDay(it)) }
                 SwitchRow("Trial", hasTrial) { hasTrial = it }
@@ -335,7 +354,7 @@ fun SubscriptionEditor(initial: SubscriptionRecord, isNew: Boolean, state: UiSta
                 SwitchRow("End date", hasEnd) { hasEnd = it }
                 if (hasEnd) DateRow("Last eligible charge date", (record.endDate ?: record.nextRenewal).day()) { record = record.copy(endDate = (record.endDate ?: record.nextRenewal).withDay(it)) }
             }
-            FormSection("Status & reminders") {
+            FormSection("Status & reminders", divided = true) {
                 ChoiceRow("Status", record.status.label, SubscriptionStatus.entries.map { it.label }) { record = record.copy(status = SubscriptionStatus.entries[it]) }
                 SwitchRow("Renewal reminder", reminders) { reminders = it }
                 if (reminders) {
@@ -353,13 +372,38 @@ fun SubscriptionEditor(initial: SubscriptionRecord, isNew: Boolean, state: UiSta
     if (currencyPicker) CurrencyPicker("Billing currency", record.currency, onDismiss = { currencyPicker = false }) { record = record.copy(currency = it); currencyPicker = false }
 }
 
+/** A titled group. With [divided], thin lines separate its rows (for groups made only of rows). */
 @Composable
-fun FormSection(title: String, footer: String? = null, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
-        if (footer != null) Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+fun FormSection(title: String, footer: String? = null, divided: Boolean = false, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp).semantics { heading() })
+        if (divided) DividedColumn(Modifier.fillMaxWidth().surface(20.dp).padding(horizontal = 16.dp, vertical = 4.dp), content)
+        else Column(Modifier.fillMaxWidth().surface(20.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+        if (footer != null) Text(footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+    }
+}
+
+/** Stacks its children with 4 dp around each and a hairline between them. */
+@Composable
+private fun DividedColumn(modifier: Modifier, content: @Composable () -> Unit) {
+    val line = MaterialTheme.colorScheme.divider
+    var lines by remember { mutableStateOf(emptyList<Int>()) }
+    Layout(content, modifier.drawBehind {
+        lines.forEach { y -> drawLine(line, Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()), strokeWidth = 1.dp.toPx()) }
+    }) { measurables, constraints ->
+        val gap = 4.dp.roundToPx()
+        val children = measurables.map { it.measure(constraints.copy(minHeight = 0)) }.filter { it.height > 0 }
+        val height = children.sumOf { it.height + gap * 2 }
+        layout(constraints.maxWidth, height) {
+            var y = 0
+            val found = mutableListOf<Int>()
+            children.forEachIndexed { index, child ->
+                if (index > 0) found += y
+                child.placeRelative(0, y + gap)
+                y += child.height + gap * 2
+            }
+            if (lines != found) lines = found
+        }
     }
 }
 
@@ -369,7 +413,7 @@ fun SettingRow(title: String, value: String? = null, icon: ImageVector? = null, 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(icon, null, tint = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, modifier = Modifier.weight(1f), color = if (onClick != null && value == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (value != null) Text(value, style = MaterialTheme.typography.bodyLarge.tabular, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
     }
 }
 
@@ -415,7 +459,7 @@ fun CurrencyPicker(title: String, selected: String, onDismiss: () -> Unit, onPic
     val shown = remember(search) { if (search.isBlank()) all else all.filter { it.contains(search, true) || Currencies.name(it).contains(search, true) } }
     FullScreen(title, onDismiss) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).imePadding(), contentPadding = PaddingValues(16.dp)) {
-            item { OutlinedTextField(search, { search = it }, singleLine = true, placeholder = { Text("Search currencies") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) }
+            item { SearchField(search, "Search currencies", "currencySearch", Modifier.padding(bottom = 8.dp)) { search = it } }
             items(shown, key = { it }) { code ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(code) }.padding(vertical = 12.dp, horizontal = 8.dp)) {
                     Text("$code · ${Currencies.name(code)}", modifier = Modifier.weight(1f), fontWeight = if (code == selected) FontWeight.Bold else FontWeight.Normal)
@@ -436,12 +480,13 @@ fun SubscriptionDetail(record: SubscriptionRecord, state: UiState, model: AppMod
     ModalBottomSheet(onDismissRequest = actions::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ServiceIcon(record, size = 60)
-                Text(record.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(Money.format(record.amount, record.currency), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                Text(record.interval.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ServiceIcon(record, size = 68)
+                Text(record.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+                Text(Money.format(record.amount, record.currency), style = MaterialTheme.typography.displaySmall.tabular, fontWeight = FontWeight.Bold)
+                Text(listOfNotNull(record.interval.label, next?.takeIf { !record.archived && record.status == SubscriptionStatus.ACTIVE }?.let { "renews " + renewalText(it.date).replaceFirstChar { c -> if (it.date <= LocalDate.now().plusDays(7)) c.lowercase() else c.toString() } }).joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FormSection("At a glance") {
+            FormSection("At a glance", divided = true) {
                 SettingRow("Category", record.category.label)
                 SettingRow("Status", if (record.archived) "Archived" else record.status.label)
                 SettingRow("Started", record.startDay().format(MediumDate))
@@ -457,7 +502,7 @@ fun SubscriptionDetail(record: SubscriptionRecord, state: UiState, model: AppMod
                 SettingRow("Reminder", record.reminderDays?.let { "$it days before" } ?: "Off")
             }
             if (record.notes.isNotEmpty()) FormSection("Notes") { Text(record.notes) }
-            FormSection("Actions", "Paused, canceled, and archived subscriptions are excluded from totals, payment forecasts, and reminders. Archive keeps the record for later restoration.") {
+            FormSection("Actions", "Paused, canceled, and archived subscriptions are excluded from totals, payment forecasts, and reminders. Archive keeps the record for later restoration.", divided = true) {
                 SettingRow("Edit subscription", icon = Icons.Rounded.Edit) { actions.edit(record) }
                 SettingRow(if (record.archived) "Restore subscription" else "Archive subscription", icon = if (record.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive) {
                     model.save(record.copy(archived = !record.archived))?.let(model::showError)
@@ -466,7 +511,7 @@ fun SubscriptionDetail(record: SubscriptionRecord, state: UiState, model: AppMod
                     Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error); Text("Delete permanently", color = MaterialTheme.colorScheme.error)
                 }
             }
-            Button(onClick = actions::close, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            Button(onClick = actions::close, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Done", style = MaterialTheme.typography.titleMedium) }
         }
     }
     if (deleting) AlertDialog(

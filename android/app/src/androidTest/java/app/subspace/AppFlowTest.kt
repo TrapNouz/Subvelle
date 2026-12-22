@@ -1,6 +1,7 @@
 package app.subspace
 
 import android.content.Context
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -199,6 +201,20 @@ class AppFlowTest {
         compose.onNodeWithTag("settingsPage-backup").performClick()
         compose.onNodeWithTag("settingsScroll").performScrollToNode(hasText("last good backup was left as it is", substring = true))
         compose.onNodeWithText("last good backup was left as it is", substring = true).assertIsDisplayed()
+    }
+
+    /** Dark mode is the default: text on the home screen and in folders must be light, not Compose's default black. */
+    @Test fun darkModeTextIsReadable() {
+        launch()
+        assertLightText("Subvelle")
+        openFolder("settings")
+        assertLightText("Notifications")
+    }
+    private fun assertLightText(text: String) {
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val luminance = layouts.first().layoutInput.style.color.luminance()
+        org.junit.Assert.assertTrue("“$text” is too dark to read in dark mode (luminance $luminance)", luminance > 0.5f)
     }
 
     /** 300 plans across currencies and intervals: every tab must render and scroll to its end. */

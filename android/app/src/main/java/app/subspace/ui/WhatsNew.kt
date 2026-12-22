@@ -40,7 +40,7 @@ fun ReleaseNotesList(releases: List<ReleaseNote>, modifier: Modifier = Modifier)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         releases.forEach { release ->
             val date = runCatching { LocalDate.parse(release.date).format(MediumDate) }.getOrDefault(release.date)
-            FormSection("Version ${release.version} · $date") {
+            FormSection("Version ${release.version} · $date", divided = true) {
                 release.items.forEach { item ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.padding(top = 7.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))

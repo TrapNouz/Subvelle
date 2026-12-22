@@ -1,5 +1,12 @@
 package app.subspace.ui
 
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -15,6 +22,7 @@ private val DarkColors = darkColorScheme(
     primary = Color(0xFFB099FF), onPrimary = Color(0xFF1E1240),
     primaryContainer = Color(0xFF3A2A73), onPrimaryContainer = Color(0xFFE6DEFF),
     secondary = Color(0xFF59A6FF), onSecondary = Color(0xFF00213F),
+    secondaryContainer = Color(0xFF3A2A73), onSecondaryContainer = Color(0xFFE6DEFF),
     background = Color(0xFF0B0B0E), onBackground = Color(0xFFF2F2F7),
     surface = Color(0xFF0B0B0E), onSurface = Color(0xFFF2F2F7),
     surfaceContainerLowest = Color(0xFF0B0B0E), surfaceContainerLow = Color(0xFF141418),
@@ -26,6 +34,7 @@ private val LightColors = lightColorScheme(
     primary = Color(0xFF5C3BB8), onPrimary = Color.White,
     primaryContainer = Color(0xFFE6DEFF), onPrimaryContainer = Color(0xFF1E1240),
     secondary = Color(0xFF245EB3), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE6DEFF), onSecondaryContainer = Color(0xFF1E1240),
     background = Color(0xFFF2F2F7), onBackground = Color(0xFF111114),
     surface = Color(0xFFF2F2F7), onSurface = Color(0xFF111114),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7FA),
@@ -64,11 +73,14 @@ private fun ColorScheme.themed(theme: AccentTheme, dark: Boolean): ColorScheme {
         dark -> Color(0xFFB89EFF)
         else -> Color(0xFF6642C2)
     }
+    val container = if (dark) lerp(primary, Color.Black, 0.62f) else lerp(primary, Color.White, 0.84f)
+    val onContainer = if (dark) lerp(primary, Color.White, 0.8f) else lerp(primary, Color.Black, 0.7f)
     return copy(
+        // Selected tabs, chips and tonal buttons use the secondary container.
+        secondaryContainer = container, onSecondaryContainer = onContainer,
         primary = primary,
         onPrimary = if (dark) lerp(primary, Color.Black, 0.82f) else Color.White,
-        primaryContainer = if (dark) lerp(primary, Color.Black, 0.62f) else lerp(primary, Color.White, 0.84f),
-        onPrimaryContainer = if (dark) lerp(primary, Color.White, 0.8f) else lerp(primary, Color.Black, 0.7f),
+        primaryContainer = container, onPrimaryContainer = onContainer,
         secondary = secondary,
         onSecondary = if (dark) lerp(secondary, Color.Black, 0.82f) else Color.White,
     )
@@ -79,8 +91,24 @@ fun SubspaceTheme(appearance: String, theme: String = "violet", content: @Compos
     val dark = when (appearance) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val accent = AccentTheme.of(theme)
     val colors = remember(dark, accent) { (if (dark) DarkColors else LightColors).themed(accent, dark) }
-    MaterialTheme(colorScheme = colors, content = content)
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        // Status and navigation bar icons follow the app's look, which can differ from the phone's.
+        (view.context as? Activity)?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        }
+    }
+    MaterialTheme(colorScheme = colors) {
+        // Compose's default text colour is black. Screens drawn on a plain background, outside a
+        // Surface or Scaffold, would otherwise be unreadable in dark mode.
+        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+    }
 }
+
+/** The hairline around cards, tiles and panels: it separates them from the background in both looks. */
+val ColorScheme.hairline: Color get() = onSurface.copy(alpha = if (background.luminance() < 0.5f) 0.10f else 0.07f)
+/** The line between rows inside a card. */
+val ColorScheme.divider: Color get() = onSurface.copy(alpha = if (background.luminance() < 0.5f) 0.09f else 0.08f)
 
 /** Past estimates vs. forecast in charts, matching the iOS blue/purple. */
 object ChartColors {
