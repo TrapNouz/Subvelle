@@ -64,6 +64,64 @@ extension Color {
     static var spaceAccent: Color { ThemeState.shared.theme.accent }
     static var spaceBlue: Color { ThemeState.shared.theme.secondary }
 }
+extension Color {
+    /// The thin edge around cards, tiles and panels: it separates them from the background in both looks.
+    static let hairline = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.10) : UIColor(white: 0, alpha: 0.06) })
+}
+extension EnvironmentValues {
+    /// Set inside an open folder, whose narrow panel uses compact titles.
+    @Entry var isInFolder = false
+}
+/// The shared card look: a filled rounded shape with a hairline edge, slightly raised in light mode.
+private struct SurfaceStyle: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background { shape.fill(Color(uiColor: .secondarySystemGroupedBackground)).shadow(color: .black.opacity(scheme == .dark ? 0 : 0.05), radius: 8, y: 3) }
+            .overlay { shape.strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+extension View {
+    func surfaceStyle(radius: CGFloat = 22) -> some View { modifier(SurfaceStyle(radius: radius)) }
+    /// Forms and lists on the app's own background, so a folder's panel is one colour from edge to edge.
+    func spaceForm() -> some View { scrollContentBackground(.hidden).background { SpaceBackground() } }
+}
+/// The line between rows in a card, starting after the icon.
+struct RowDivider: View {
+    var inset: CGFloat = 56
+    var body: some View { Divider().padding(.leading, inset) }
+}
+/// A thin rounded bar for a share of a total.
+struct ShareBar: View {
+    let share: Double
+    var color: Color = .spaceAccent
+    var body: some View {
+        Capsule().fill(Color(uiColor: .tertiarySystemFill)).frame(height: 5)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in Capsule().fill(color).frame(width: max(5, proxy.size.width * min(max(share, 0), 1))) }
+            }
+            .accessibilityHidden(true)
+    }
+}
+/// "Today", "Tomorrow" or "In 5 days".
+func countdown(_ date: Date) -> String {
+    let days = daysUntil(date)
+    return days == 0 ? "Today" : days == 1 ? "Tomorrow" : "In \(days) days"
+}
+/// The countdown while a renewal is close, then the date (with the year once it is ambiguous).
+func renewalText(_ date: Date) -> String {
+    switch daysUntil(date) {
+    case 0...7: countdown(date)
+    case 8...330: date.formatted(.dateTime.month(.abbreviated).day())
+    default: date.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+private func daysUntil(_ date: Date) -> Int {
+    let calendar = Calendar.current
+    return calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0
+}
 struct SpaceBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -74,8 +132,7 @@ struct SpaceBackground: View {
 struct Surface<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        content.padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+        content.padding(20).frame(maxWidth: .infinity, alignment: .leading).surfaceStyle()
     }
 }
 extension Color {
@@ -112,47 +169,91 @@ struct BrandIcon: View {
                             .foregroundStyle(foreground).minimumScaleFactor(0.5).lineLimit(1).padding(.horizontal, size * 0.08)
                     }
                 }
-                // Near-black brand tiles get a hairline so they stay visible on the dark background.
-                .overlay { shape.strokeBorder(.white.opacity(brand.luminance < 0.03 ? 0.16 : 0), lineWidth: 1) }
+                // A neutral edge on every tile; near-black ones get a stronger one to stay visible on dark.
+                .overlay { shape.strokeBorder(brand.luminance < 0.03 ? Color.white.opacity(0.18) : Color.hairline, lineWidth: 1) }
             } else {
                 ZStack {
                     shape.fill(Color.spaceAccent.opacity(0.14))
-                    VStack(spacing: 2) {
-                        Image(systemName: UIImage(systemName: symbol) == nil ? "creditcard.fill" : symbol)
-                            .font(.system(size: size * 0.38, weight: .medium))
-                        if !initials.isEmpty && size >= 36 { Text(initials).font(.system(size: size * 0.2, weight: .bold)) }
-                    }.foregroundStyle(Color.spaceAccent)
+                    Image(systemName: UIImage(systemName: symbol) == nil ? "creditcard.fill" : symbol)
+                        .font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color.spaceAccent)
                 }
             }
         }
         .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
+/// One subscription: its logo and name with the billing period, and the price with the next renewal.
 struct SubscriptionRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let record: SubscriptionRecord
     var date: Date? = nil
+    /// Replaces the price, for example with the yearly cost.
+    var amount: String? = nil
+    /// Replaces the billing period under the name.
+    var subtitle: String? = nil
+    /// Replaces the renewal under the price.
+    var trailing: String? = nil
     private var renewal: Date? { date ?? RecurrenceEngine().nextPayment(record)?.date }
+    private var price: String { Money.format(record.amount, currency: record.currency) }
+    private var status: String? { record.archived ? "Archived" : record.status == .active ? nil : record.status.rawValue.capitalized }
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ServiceIcon(record: record)
-            VStack(alignment: .leading, spacing: 5) {
-                if typeSize.isAccessibilitySize {
-                    title
-                    price
-                } else {
-                    HStack(alignment: .firstTextBaseline) { title; Spacer(minLength: 8); price }
-                }
-                Text(record.interval.label + " · " + record.currency).font(.caption).foregroundStyle(.secondary)
-                if let renewal { Text("Renews \(renewal.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary) }
-                if record.status != .active || record.archived {
-                    Text(record.archived ? "Archived" : record.status.rawValue.capitalized).font(.caption).foregroundStyle(.secondary)
-                }
+        let detail = trailing ?? renewal.map(renewalText)
+        HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
+            ServiceIcon(record: record).opacity(status == nil ? 1 : 0.55)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 5) { title; amountText; period; footnote(detail) }
+                Spacer(minLength: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 3) { title; period }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 3) { amountText; footnote(detail) }.layoutPriority(1)
             }
-        }.padding(.vertical, 7).contentShape(Rectangle()).accessibilityElement(children: .combine)
+        }
+        .padding(.vertical, 8).contentShape(Rectangle())
+        .accessibilityElement(children: .ignore).accessibilityLabel(spoken)
     }
-    private var title: some View { Text(record.name).font(.headline).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true) }
-    private var price: some View { Text(Money.format(record.amount, currency: record.currency)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true) }
+    private var title: some View { Text(record.name).font(.body.weight(.semibold)).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true) }
+    private var period: some View { Text(subtitle ?? record.interval.label).font(.caption).foregroundStyle(Color.secondary) }
+    private var amountText: some View { Text(amount ?? price).font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(Color.primary) }
+    @ViewBuilder private func footnote(_ detail: String?) -> some View {
+        if let status {
+            Text(status).font(.caption2.weight(.medium)).foregroundStyle(Color.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 2).background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        } else if let detail {
+            Text(detail).font(.caption).monospacedDigit().foregroundStyle(Color.secondary)
+        }
+    }
+    private var spoken: String {
+        var parts = [record.name, price, record.interval.label]
+        if let amount { parts.append([amount, trailing].compactMap { $0 }.joined(separator: " ")) }
+        if let status { parts.append(status) }
+        else if let renewal { parts.append("Renews \(renewal.formatted(date: .abbreviated, time: .omitted))") }
+        return parts.joined(separator: ", ")
+    }
+}
+/// Subscription rows in one card, separated by lines. Tighter than `Surface`: each row has its own padding.
+struct RowCard<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(spacing: 0) { content }.padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity).surfaceStyle()
+    }
+}
+/// A warning with an icon, readable text and, when it opens something, a chevron.
+struct NoticeLabel: View {
+    let text: String
+    let symbol: String
+    var opens = false
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(.orange).accessibilityHidden(true)
+            Text(text).font(.caption).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            if opens { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.secondary).accessibilityHidden(true) }
+        }
+        .padding(14)
+        .background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.orange.opacity(0.28), lineWidth: 1) }
+        .contentShape(Rectangle())
+    }
 }
 struct SectionTitle: View {
     let title: String
@@ -169,8 +270,7 @@ struct RateNotice: View {
     private var missing: [String] { Set(store.records.filter { !$0.archived && $0.status == .active && store.converted($0) == nil }.map(\.currency)).sorted() }
     var body: some View {
         if !missing.isEmpty {
-            Label("Partial totals · missing rates for \(missing.joined(separator: ", ")). Refresh in Settings.", systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.orange).padding().frame(maxWidth: .infinity, alignment: .leading).background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            NoticeLabel(text: "Partial totals · missing rates for \(missing.joined(separator: ", ")). Refresh in Settings.", symbol: "exclamationmark.triangle")
         } else if store.rates.isStale && store.records.contains(where: { $0.currency != store.currency }) {
             Label("Using cached rates · update in Settings", systemImage: "clock.arrow.circlepath").font(.caption).foregroundStyle(.secondary)
         }
@@ -184,9 +284,7 @@ struct BackupNotice: View {
     var body: some View {
         if !store.records.isEmpty, store.backupProblem != nil || BackupPlan.isOverdue(lastBackup: store.lastBackup) {
             Button { navigation.show(.settings) } label: {
-                Label(store.backupProblem != nil ? "Automatic backup failed · review it in Settings" : "No backup in the last \(BackupPlan.overdueAfterDays) days · set up iCloud Drive backup in Settings", systemImage: "exclamationmark.icloud")
-                    .font(.caption).foregroundStyle(.orange).padding().frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                NoticeLabel(text: store.backupProblem != nil ? "Automatic backup failed · review it in Settings" : "No backup in the last \(BackupPlan.overdueAfterDays) days · set up iCloud Drive backup in Settings", symbol: "exclamationmark.icloud", opens: true)
             }.buttonStyle(.plain).accessibilityIdentifier("backupNotice")
         }
     }
@@ -232,8 +330,10 @@ enum AppSheet: String, Identifiable { case add; var id: String { rawValue } }
 }
 private struct SubscriptionToolbar: ViewModifier {
     @Environment(AppNavigation.self) private var navigation
+    @Environment(\.isInFolder) private var isInFolder
     func body(content: Content) -> some View {
-        content.toolbar {
+        // Large titles follow the window's margins, not the folder's: they would touch its edge.
+        content.navigationBarTitleDisplayMode(isInFolder ? .inline : .large).toolbar {
             if navigation.openFolder != nil {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { navigation.closeFolder() }
@@ -265,7 +365,9 @@ struct SubscriptionEmptyState: View {
     var body: some View {
         Surface {
             VStack(alignment: .leading, spacing: 18) {
-                Image(systemName: symbol).font(.largeTitle).foregroundStyle(Color.spaceAccent).accessibilityHidden(true)
+                Image(systemName: symbol).font(.system(size: 26, weight: .medium)).foregroundStyle(Color.spaceAccent)
+                    .frame(width: 56, height: 56).background(Color.spaceAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text(message).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

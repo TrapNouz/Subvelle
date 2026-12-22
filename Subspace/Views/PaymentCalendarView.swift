@@ -53,8 +53,11 @@ struct PaymentCalendarView: View {
                         if dayPayments.isEmpty {
                             ContentUnavailableView("A quiet day", systemImage: "calendar.badge.checkmark", description: Text("No subscription payments are scheduled."))
                         } else {
-                            Surface {
-                                VStack(spacing: 12) { ForEach(dayPayments) { payment in Button { selected = payment.subscription } label: { SubscriptionRow(record: payment.subscription, date: payment.date) }.buttonStyle(.plain) } }
+                            RowCard {
+                                ForEach(Array(dayPayments.enumerated()), id: \.element.id) { index, payment in
+                                    if index > 0 { RowDivider() }
+                                    Button { selected = payment.subscription } label: { SubscriptionRow(record: payment.subscription, date: payment.date) }.buttonStyle(.plain)
+                                }
                             }
                         }
                     }
@@ -84,9 +87,11 @@ struct PaymentCalendarView: View {
                         let isSelected = calendar.isDate(date, inSameDayAs: selectedDay)
                         Button { selectedDay = date } label: {
                             VStack(spacing: 6) {
-                                Text("\(day)").font(.subheadline.weight(isSelected ? .bold : .regular))
+                                Text("\(day)").font(.subheadline.weight(isSelected ? .bold : .regular)).monospacedDigit()
                                 Circle().fill((grouped[day]?.isEmpty == false) ? Color.spaceAccent : .clear).frame(width: 5, height: 5)
                             }.frame(maxWidth: .infinity, minHeight: 50).background(isSelected ? Color.spaceAccent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay { if calendar.isDateInToday(date) { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.spaceAccent.opacity(0.6), lineWidth: 1.5) } }
+                                .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .accessibilityLabel("\(date.formatted(date: .complete, time: .omitted)), \(grouped[day]?.count ?? 0) payments, \(store.money(store.total(grouped[day] ?? [])))")
                             .accessibilityAddTraits(isSelected ? .isSelected : [])

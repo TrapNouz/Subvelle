@@ -30,7 +30,7 @@ struct HomeView: View {
                                     Spacer()
                                     Text(countdown(next.date)).font(.caption.weight(.semibold)).foregroundStyle(Color.spaceAccent)
                                 }
-                                SubscriptionRow(record: next.subscription, date: next.date)
+                                SubscriptionRow(record: next.subscription, date: next.date, trailing: next.date.formatted(date: .abbreviated, time: .omitted))
                             }
                         }
                     }.buttonStyle(.plain).accessibilityIdentifier("homeNextPayment")
@@ -51,15 +51,11 @@ struct HomeView: View {
             }
             Spacer()
             Button { navigation.sheet = .add } label: {
-                Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 30, height: 30)
+                Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 28, height: 28)
             }
-            .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+            .buttonStyle(.glass).buttonBorderShape(.circle)
             .accessibilityLabel("Add subscription").accessibilityIdentifier("addSubscription")
         }
-    }
-    private func countdown(_ date: Date) -> String {
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: date).day ?? 0
-        return days == 0 ? "Today" : days == 1 ? "Tomorrow" : "In \(days) days"
     }
 }
 
@@ -81,8 +77,7 @@ struct FolderTile: View {
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: typeSize.isAccessibilitySize ? 200 : 168, alignment: .leading)
             .aspectRatio(typeSize.isAccessibilitySize ? nil : 1, contentMode: .fit)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(.white.opacity(0.06), lineWidth: 1) }
+            .surfaceStyle(radius: 30)
             .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
         }
         .buttonStyle(FolderPressStyle())
@@ -185,7 +180,7 @@ struct FolderPanel: View {
         }
         .background { SpaceBackground() }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(.white.opacity(0.08), lineWidth: 1) }
+        .overlay { shape.strokeBorder(Color.hairline, lineWidth: 1).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
         // Real margins: the blurred home screen frames the open folder and can be tapped to close it.
         .padding(.horizontal, 14).padding(.top, 24).padding(.bottom, 14)
@@ -195,5 +190,5 @@ struct FolderPanel: View {
         .accessibilityIdentifier("folderPanel")
         .accessibilityAction(.escape) { navigation.closeFolder() }
     }
-    private var content: some View { tab.screen }
+    private var content: some View { tab.screen.environment(\.isInFolder, true) }
 }

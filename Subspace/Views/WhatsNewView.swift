@@ -44,6 +44,7 @@ struct WhatsNewView: View {
                     } footer: { Text("You can change this and read past updates in Settings › About & updates.") }
                 }
             }
+            .spaceForm()
             .accessibilityIdentifier("whatsNew")
             .navigationTitle(afterUpdate ? "" : "What’s new")
             .navigationBarTitleDisplayMode(.inline)

@@ -32,7 +32,7 @@ struct OverviewView: View {
                                 Button { selected = next.subscription } label: {
                                     VStack(alignment: .leading, spacing: 12) {
                                         HStack { Text("Next payment").font(.subheadline).foregroundStyle(.secondary); Spacer(); Text(countdown(next.date)).font(.caption.weight(.semibold)).foregroundStyle(Color.spaceAccent) }
-                                        SubscriptionRow(record: next.subscription, date: next.date)
+                                        SubscriptionRow(record: next.subscription, date: next.date, trailing: next.date.formatted(date: .abbreviated, time: .omitted))
                                     }
                                 }.buttonStyle(.plain).accessibilityIdentifier("nextPayment")
                             }
@@ -45,26 +45,22 @@ struct OverviewView: View {
                         }
                         if !store.upcoming.isEmpty {
                             SectionTitle(title: "Upcoming renewals", subtitle: "The next payment for each service")
-                            Surface {
-                                VStack(spacing: 12) {
-                                    ForEach(Array(store.upcoming.prefix(5))) { payment in
-                                        Button { selected = payment.subscription } label: { SubscriptionRow(record: payment.subscription, date: payment.date) }.buttonStyle(.plain)
-                                    }
+                            RowCard {
+                                ForEach(Array(store.upcoming.prefix(5).enumerated()), id: \.element.id) { index, payment in
+                                    if index > 0 { RowDivider() }
+                                    Button { selected = payment.subscription } label: { SubscriptionRow(record: payment.subscription, date: payment.date) }.buttonStyle(.plain)
                                 }
                             }
                         }
                         if !largest.isEmpty {
                             SectionTitle(title: "Largest expenses", subtitle: "Normalized annual cost · \(store.currency)")
-                            Surface {
-                                VStack(spacing: 16) {
-                                    ForEach(Array(largest.prefix(3))) { record in
-                                        Button { selected = record } label: {
-                                            VStack(alignment: .leading, spacing: 8) {
-                                                SubscriptionRow(record: record)
-                                                Text("\(store.money(normalized(record))) / year").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                            }
-                                        }.buttonStyle(.plain)
-                                    }
+                            RowCard {
+                                ForEach(Array(largest.prefix(3).enumerated()), id: \.element.id) { index, record in
+                                    if index > 0 { RowDivider() }
+                                    Button { selected = record } label: {
+                                        SubscriptionRow(record: record, amount: store.money(normalized(record)),
+                                                        subtitle: "\(Money.format(record.amount, currency: record.currency)) · \(record.interval.label)", trailing: "per year")
+                                    }.buttonStyle(.plain)
                                 }
                             }
                         }
@@ -89,21 +85,23 @@ struct OverviewView: View {
                     .accessibilityIdentifier("monthlyAverage")
                 Text("Your recurring commitment, averaged over the year.").font(.caption).foregroundStyle(.secondary)
                 Divider()
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : 130), alignment: .leading)], alignment: .leading, spacing: 16) {
-                    metric("Annual average", value: store.money(store.summary.annual))
-                    metric("Weekly equivalent", value: store.money(store.summary.weekly))
-                    metric("Active plans", value: String(store.summary.activeCount))
+                let metrics = [("Annual", store.money(store.summary.annual)), ("Weekly", store.money(store.summary.weekly)), ("Active plans", String(store.summary.activeCount))]
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 16) { ForEach(metrics, id: \.0) { metric($0.0, value: $0.1) } }
+                } else {
+                    HStack(spacing: 12) {
+                        ForEach(metrics, id: \.0) { title, value in
+                            if title != metrics[0].0 { Divider() }
+                            metric(title, value: value).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
                 }
             }.animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.05), value: store.summary.monthly)
         }
     }
     private func normalized(_ record: SubscriptionRecord) -> Decimal { (store.converted(record) ?? 0) * record.interval.periodsPerYear }
-    private func countdown(_ date: Date) -> String {
-        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: .now), to: date).day ?? 0
-        return days == 0 ? "Today" : days == 1 ? "Tomorrow" : "In \(days) days"
-    }
     private func metric(_ title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) { Text(title).font(.caption).foregroundStyle(.secondary); Text(value).font(.headline).monospacedDigit().contentTransition(reduceMotion ? .identity : .numericText()) }
+        VStack(alignment: .leading, spacing: 4) { Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1); Text(value).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).contentTransition(reduceMotion ? .identity : .numericText()) }
     }
     private func benefit(_ title: String, description: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 14) {

@@ -4,6 +4,7 @@ import SubspaceCore
 struct SubscriptionsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = SubscriptionListQuery()
     @State private var selected: SubscriptionRecord?
     @State private var editing: SubscriptionRecord?
@@ -30,17 +31,17 @@ struct SubscriptionsView: View {
         let rows = filtered
         return List {
             Section {
-                ViewThatFits(in: .horizontal) {
-                    HStack { filterMenu; Spacer(); sortMenu }
-                    VStack(alignment: .leading, spacing: 12) { filterMenu; sortMenu }
-                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                Group {
+                    if typeSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 12) { filterMenu; sortMenu } }
+                    else { HStack { filterMenu; Spacer(); sortMenu } }
+                }.lineLimit(1).minimumScaleFactor(0.6).listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             }
-            Section("\(rows.count) subscriptions") {
+            Section(rows.count == 1 ? "1 subscription" : "\(rows.count) subscriptions") {
                 ForEach(rows) { record in
                     Button { selected = record } label: { SubscriptionRow(record: record) }.buttonStyle(.plain)
                         .accessibilityIdentifier("subscriptionRow-" + record.name)
-                        .swipeActions(edge: .leading) { Button("Edit", systemImage: "pencil") { editing = record }.tint(.purple) }
-                        .swipeActions { Button(record.archived ? "Restore" : "Archive", systemImage: record.archived ? "arrow.uturn.backward" : "archivebox") { archive(record) }.tint(.purple) }
+                        .swipeActions(edge: .leading) { Button("Edit", systemImage: "pencil") { editing = record }.tint(Color.spaceAction) }
+                        .swipeActions { Button(record.archived ? "Restore" : "Archive", systemImage: record.archived ? "arrow.uturn.backward" : "archivebox") { archive(record) }.tint(Color.spaceAction) }
                         .contextMenu {
                             Button("View details", systemImage: "info.circle") { selected = record }
                             Button("Edit", systemImage: "pencil") { editing = record }
@@ -94,7 +95,17 @@ struct PresetPicker: View {
         NavigationStack {
             List {
                 Section {
-                    Button { create(nil) } label: { Label("Create custom subscription", systemImage: "plus.circle.fill").font(.headline).padding(.vertical, 8) }.accessibilityIdentifier("createCustomSubscription")
+                    Button { create(nil) } label: { 
+                        HStack(spacing: 14) {
+                            Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(Color.spaceAccent)
+                                .frame(width: 44, height: 44).background(Color.spaceAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous)).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Create custom subscription").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                                Text("For anything not listed below").font(.caption).foregroundStyle(Color.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }.padding(.vertical, 3).contentShape(Rectangle())
+                    }.accessibilityIdentifier("createCustomSubscription")
                     Picker("Category", selection: $category) {
                         Text("All categories").tag(nil as SubspaceCore.Category?)
                         ForEach(SubspaceCore.Category.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
@@ -105,13 +116,14 @@ struct PresetPicker: View {
                         Button { create(preset) } label: {
                             HStack(spacing: 14) {
                                 BrandIcon(name: preset.name, symbol: preset.symbol)
-                                VStack(alignment: .leading, spacing: 4) { Text(preset.name).foregroundStyle(.primary); Text(preset.category.rawValue).font(.caption).foregroundStyle(.secondary) }
-                                Spacer(); Image(systemName: "plus").foregroundStyle(.secondary)
+                                // Explicit colours: inside a button, .primary would mean a shade of the accent colour.
+                                VStack(alignment: .leading, spacing: 3) { Text(preset.name).font(.body.weight(.semibold)).foregroundStyle(Color.primary); Text(preset.category.rawValue).font(.caption).foregroundStyle(Color.secondary) }
+                                Spacer(); Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(Color.spaceAccent).accessibilityHidden(true)
                             }.padding(.vertical, 3)
                         }
                     }
                     if presets.isEmpty { ContentUnavailableView.search(text: search) }
-                } header: { Text("\(presets.count) services") } footer: { Text("Service names identify your subscriptions. Logos are trademarks of their owners, shown only to identify each service (logo artwork from Simple Icons, CC0). Enter your actual price; plans and pricing vary.") }
+                } header: { Text(presets.count == 1 ? "1 service" : "\(presets.count) services") } footer: { Text("Service names identify your subscriptions. Logos are trademarks of their owners, shown only to identify each service (logo artwork from Simple Icons, CC0). Enter your actual price; plans and pricing vary.") }
             }
             .searchable(text: $search, prompt: "Netflix, ChatGPT, Spotify…")
             .navigationTitle("Find your service").navigationBarTitleDisplayMode(.inline)
@@ -228,13 +240,13 @@ struct SubscriptionDetail: View {
         NavigationStack {
             List {
                 Section {
-                    VStack(spacing: 14) {
-                        ServiceIcon(record: current).scaleEffect(1.3).padding(10)
-                        Text(current.name).font(.title.bold())
-                        Text(Money.format(current.amount, currency: current.currency)).font(.largeTitle.weight(.semibold))
-                        Text(current.interval.label).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity).padding(.vertical, 20)
-                }
+                    VStack(spacing: 8) {
+                        ServiceIcon(record: current, size: 72).padding(.bottom, 6)
+                        Text(current.name).font(.title2.weight(.semibold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                        Text(Money.format(current.amount, currency: current.currency)).font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
+                        Text(current.interval.label).font(.subheadline).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 8)
+                }.listRowBackground(Color.clear)
                 Section("At a glance") {
                     LabeledContent("Category", value: current.category.rawValue)
                     LabeledContent("Status", value: current.archived ? "Archived" : current.status.rawValue.capitalized)

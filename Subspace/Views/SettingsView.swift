@@ -28,12 +28,12 @@ struct SettingsView: View {
                 }
                 Section("Personalize") {
                     NavigationLink { CustomizationSettings() } label: {
-                        SettingsRow(title: "Customization", detail: "\(store.theme.name) · \(store.layout.name)", symbol: "paintpalette.fill", color: .pink)
+                        SettingsRow(title: "Customization", detail: store.theme.name, symbol: "paintpalette.fill", color: .pink)
                     }.accessibilityIdentifier("customizationSettings")
                 }
                 Section("Money") {
                     NavigationLink { CurrencySettings() } label: {
-                        SettingsRow(title: "Currency & exchange rates", detail: store.currency, symbol: "dollarsign.arrow.circlepath", color: .green)
+                        SettingsRow(title: "Currency & rates", detail: store.currency, symbol: "dollarsign.arrow.circlepath", color: .green)
                     }
                     NavigationLink { NotificationSettings() } label: {
                         SettingsRow(title: "Notifications", detail: store.remindersEnabled ? "On" : "Off", symbol: "bell.badge.fill", color: .red)
@@ -64,7 +64,7 @@ struct SettingsView: View {
                 Section {
                     Text("Built for a clearer financial orbit.").font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("settingsBottom")
                 }.listRowBackground(Color.clear)
-            }.navigationTitle("Settings")
+            }.spaceForm().navigationTitle("Settings")
                 .accessibilityIdentifier("settingsScroll")
                 .scrollEdgeEffectStyle(.hard, for: .bottom)
                 .subscriptionToolbar()
@@ -90,16 +90,24 @@ struct SettingsRow: View {
     let detail: String
     let symbol: String
     let color: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var iconSize = 30.0
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                .frame(width: 30, height: 30).background(color.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Image(systemName: symbol).font(.system(size: iconSize * 0.48, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: iconSize, height: iconSize).background(color.gradient, in: RoundedRectangle(cornerRadius: iconSize * 0.27, style: .continuous))
                 .accessibilityHidden(true)
-            Text(title)
-            Spacer(minLength: 8)
-            Text(detail).foregroundStyle(.secondary).lineLimit(1)
+            // The value moves under the title at large text sizes instead of squeezing it.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) { Text(title); value }
+            } else {
+                Text(title).layoutPriority(1)
+                Spacer(minLength: 8)
+                value
+            }
         }
     }
+    private var value: some View { Text(detail).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7) }
 }
 
 /// Settings › Customization: light or dark, the colour theme, and folders or classic tabs.
@@ -145,6 +153,7 @@ struct CustomizationSettings: View {
                 Text("Folders: the home screen with four folders that pop out. Tabs: the classic tab bar at the bottom of the screen.")
             }
         }
+        .spaceForm()
         .navigationTitle("Customization")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -167,6 +176,7 @@ struct CurrencySettings: View {
                 }.disabled(store.refreshingRates)
             } header: { Text("Exchange rates") } footer: { Text("Cached for offline use. Missing currency pairs are excluded from totals and flagged.") }
         }
+        .spaceForm()
         .navigationTitle("Currency")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -194,6 +204,7 @@ struct NotificationSettings: View {
                 }
             }
         }
+        .spaceForm()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -217,6 +228,7 @@ struct BackupSettings: View {
                 Label("Safety copy on this iPhone", systemImage: "lock.shield")
             } footer: { Text("Subvelle also keeps a copy of your subscriptions in Files › On My iPhone › Subvelle and restores it automatically if its data ever goes missing.") }
         }
+        .spaceForm()
         .navigationTitle("Backup & restore")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -241,6 +253,7 @@ struct AboutSettings: View {
                 Label("No accounts, ads, or tracking", systemImage: "hand.raised")
             }
         }
+        .spaceForm()
         .navigationTitle("About & updates")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -468,7 +481,7 @@ struct AboutSubspaceView: View {
                 Text("Subvelle tracks your subscriptions locally. It does not connect to banks or cancel services. Pausing or canceling a record changes your tracking only.")
                 Text("Monthly and weekly averages normalize your current commitments. Calendar totals reflect scheduled charges, while past charts are reconstructed estimates.")
             }
-        }.navigationTitle("About").navigationBarTitleDisplayMode(.inline)
+        }.spaceForm().navigationTitle("About").navigationBarTitleDisplayMode(.inline)
     }
 }
 struct PrivacyDetailsView: View {
@@ -488,6 +501,6 @@ struct PrivacyDetailsView: View {
             Section("Reminders") {
                 Text("Renewal alerts are local notifications. iOS limits the pending queue; Subvelle schedules the earliest 60 reminders within two years and replenishes them when you open the app or edit a plan. Delivery depends on your device’s notification and Focus settings.")
             }
-        }.navigationTitle("Data & privacy").navigationBarTitleDisplayMode(.inline)
+        }.spaceForm().navigationTitle("Data & privacy").navigationBarTitleDisplayMode(.inline)
     }
 }

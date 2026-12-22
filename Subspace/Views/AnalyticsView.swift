@@ -43,7 +43,7 @@ struct SpendingChart: View {
                 HStack {
                     Button { shift(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.glass).accessibilityLabel("Previous period").disabled(year <= 1900)
                     Spacer()
-                    Text(monthly ? "\(calendar.monthSymbols[month - 1]) \(String(year))" : String(year)).font(.headline)
+                    Text(monthly ? "\(calendar.monthSymbols[month - 1]) \(String(year))" : String(year)).font(.headline).lineLimit(1).minimumScaleFactor(0.5)
                     Spacer()
                     Button { shift(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.glass).accessibilityLabel("Next period").disabled(year >= 2200)
                 }
@@ -107,7 +107,7 @@ struct SpendingChart: View {
     }
     private var summaryValue: some View {
         Text(store.money(selectedBucket?.total ?? buckets.reduce(0) { $0 + $1.total }))
-            .font(.title2.bold()).contentTransition(reduceMotion ? .identity : .numericText())
+            .font(.system(.title2, design: .rounded, weight: .bold)).monospacedDigit().contentTransition(reduceMotion ? .identity : .numericText())
             .fixedSize(horizontal: false, vertical: true)
     }
     private var summaryCaption: some View {
@@ -139,11 +139,9 @@ struct AnalyticsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var donutHeight = 230.0
-    @ScaledMetric(relativeTo: .body) private var serviceRowHeight = 36.0
     @State private var calendarOpen = false
     @State private var selectedAngle: Double?
     @State private var selectedService: SubscriptionRecord?
-    @State private var serviceSelection: String?
     @State private var explanation = false
     private var active: [SubscriptionRecord] { store.visible.filter { $0.status == .active && ($0.endDate.map { $0 >= Calendar.current.startOfDay(for: .now) } ?? true) } }
     private var categories: [BreakdownItem] {
@@ -206,66 +204,61 @@ struct AnalyticsView: View {
         Surface {
             if categories.isEmpty { Text("Refresh exchange rates to show this breakdown.").foregroundStyle(.secondary) }
             else {
-                VStack(alignment: .leading, spacing: 16) {
+                let palette = Self.categoryColors(count: categories.count)
+                VStack(alignment: .leading, spacing: 14) {
                     Chart(categories) { item in
                         SectorMark(angle: .value("Annual cost", item.value), innerRadius: .ratio(0.7), angularInset: 3)
                             .cornerRadius(4).foregroundStyle(by: .value("Category", item.name))
                             .opacity(selectedCategory == nil || selectedCategory?.id == item.id ? 1 : 0.4)
                             .accessibilityLabel(item.name).accessibilityValue(store.money(item.amount))
-                    }.chartAngleSelection(value: $selectedAngle).chartLegend(.hidden).frame(height: min(donutHeight, 300))
-                        .accessibilityIdentifier("categoryChart")
-                    if let item = selectedCategory { Text("\(item.name) · \(store.money(item.amount)) / year").font(.subheadline.weight(.semibold)) }
-                    ForEach(categories) { item in
-                        breakdownAmount(item)
+                    }
+                    .chartForegroundStyleScale(domain: categories.map(\.name), range: palette)
+                    .chartAngleSelection(value: $selectedAngle).chartLegend(.hidden).frame(height: min(donutHeight, 300))
+                    .accessibilityIdentifier("categoryChart")
+                    // The total, or the tapped category, in the middle of the ring.
+                    .overlay {
+                        VStack(spacing: 2) {
+                            Text(selectedCategory?.name ?? "Per year").font(.caption).foregroundStyle(.secondary)
+                            Text(store.money(selectedCategory?.amount ?? categories.reduce(0) { $0 + $1.amount })).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                        }.lineLimit(1).minimumScaleFactor(0.5).frame(width: min(donutHeight, 300) * 0.58).allowsHitTesting(false)
+                    }
+                    .padding(.bottom, 6)
+                    ForEach(Array(categories.enumerated()), id: \.element.id) { index, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Circle().fill(palette[index]).frame(width: 9, height: 9).accessibilityHidden(true)
+                            breakdownAmount(item)
+                        }
                     }
                 }
             }
         }
     }
+    /// The same colours, in the same order, as the ring and the list under it.
+    private static func categoryColors(count: Int) -> [Color] {
+        let colors: [Color] = [.spaceAccent, .spaceBlue, Color(hex: "34C3A0"), Color(hex: "FFB86B"), Color(hex: "FF7EB6"), Color(uiColor: .systemGray)]
+        return (0..<count).map { colors[$0 % colors.count] }
+    }
+    /// Every service with its yearly cost and a bar relative to the most expensive one.
     private var serviceBreakdown: some View {
         let rows = ranked
-        let total = max(rows.reduce(0) { $0 + NSDecimalNumber(decimal: annual($1)).doubleValue }, 1)
-        return Surface {
-            VStack(spacing: 18) {
-                if !rows.isEmpty {
-                    Chart(Array(rows.prefix(6))) { record in
-                        BarMark(x: .value("Annual cost", NSDecimalNumber(decimal: annual(record)).doubleValue), y: .value("Service", record.id.uuidString))
-                            .foregroundStyle(Color.spaceAccent).cornerRadius(4)
-                            .accessibilityLabel(record.name).accessibilityValue(store.money(annual(record)))
-                            .opacity(serviceSelection == nil || serviceSelection == record.id.uuidString ? 1 : 0.4)
-                    }
-                    .chartYSelection(value: $serviceSelection)
-                    .chartGesture { proxy in
-                        SpatialTapGesture().onEnded { proxy.selectYValue(at: $0.location.y) }
-                    }
-                    .chartYAxis {
-                        AxisMarks { value in
-                            AxisValueLabel {
-                                if let id = value.as(String.self), let record = rows.first(where: { $0.id.uuidString == id }) { Text(record.name).font(.caption).lineLimit(1) }
-                            }
-                        }
-                    }
-                    .chartXAxis { AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { value in AxisValueLabel { if let amount = value.as(Double.self) { Text(amount, format: .number.notation(.compactName)) } } } }
-                    .chartXAxisLabel(store.currency)
-                    .frame(height: serviceRowHeight * Double(min(rows.count, 6)) + 35)
-                    .accessibilityIdentifier("serviceChart")
-                    if let record = rows.first(where: { $0.id.uuidString == serviceSelection }) {
-                        Text("\(record.name) · \(store.money(annual(record))) / year").font(.subheadline.weight(.semibold))
-                    }
-                }
-                ForEach(rows) { record in
-                    Button { selectedService = record } label: {
+        let top = max(rows.first.map { NSDecimalNumber(decimal: annual($0)).doubleValue } ?? 0, 1)
+        return RowCard {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, record in
+                if index > 0 { RowDivider(inset: 48) }
+                Button { selectedService = record } label: {
+                    HStack(spacing: 12) {
+                        ServiceIcon(record: record, size: 36)
                         VStack(alignment: .leading, spacing: 8) {
                             ViewThatFits(in: .horizontal) {
-                                HStack { Text(record.name); Spacer(); Text(store.money(annual(record))).fontWeight(.semibold) }
-                                VStack(alignment: .leading, spacing: 4) { Text(record.name); Text(store.money(annual(record))).fontWeight(.semibold) }
+                                HStack { Text(record.name); Spacer(minLength: 8); Text(store.money(annual(record))).fontWeight(.semibold).monospacedDigit() }
+                                VStack(alignment: .leading, spacing: 4) { Text(record.name); Text(store.money(annual(record))).fontWeight(.semibold).monospacedDigit() }
                             }.font(.subheadline)
-                            ProgressView(value: NSDecimalNumber(decimal: annual(record)).doubleValue, total: total).tint(.spaceAccent)
-                        }.foregroundStyle(.primary)
-                    }.buttonStyle(.plain)
-                }
-                if rows.isEmpty { Text("No converted amounts available.").foregroundStyle(.secondary) }
+                            ShareBar(share: NSDecimalNumber(decimal: annual(record)).doubleValue / top)
+                        }
+                    }.foregroundStyle(Color.primary).padding(.vertical, 11).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
+            if rows.isEmpty { Text("No converted amounts available.").foregroundStyle(.secondary).padding(.vertical, 12) }
         }
     }
     private var currencyBreakdown: some View {
@@ -274,7 +267,7 @@ struct AnalyticsView: View {
                 ForEach(currencies) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         breakdownAmount(item)
-                        ProgressView(value: item.value, total: max(currencies.reduce(0) { $0 + $1.value }, 1)).tint(.spaceBlue)
+                        ShareBar(share: item.value / max(currencies.reduce(0) { $0 + $1.value }, 1), color: .spaceBlue)
                     }
                 }
                 if currencies.isEmpty { Text("Exchange rates are needed for this breakdown.").foregroundStyle(.secondary) }
@@ -288,7 +281,7 @@ struct AnalyticsView: View {
                 Text(store.money(item.amount)).fontWeight(.semibold)
             }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            LabeledContent(item.name, value: store.money(item.amount)).font(.subheadline)
+            LabeledContent(item.name) { Text(store.money(item.amount)).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.primary) }.font(.subheadline)
         }
     }
     private func annual(_ record: SubscriptionRecord) -> Decimal { (store.converted(record) ?? 0) * record.interval.periodsPerYear }
